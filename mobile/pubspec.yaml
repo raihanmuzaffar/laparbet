@@ -37,6 +37,9 @@ dependencies:
   http: ^1.6.0
   web_socket_channel: ^3.0.3
   flutter_secure_storage: ^11.2.0
+  webview_flutter: ^4.14.1
+  geolocator: ^14.1.2
+  geocoding: ^5.0.1
 
 dev_dependencies:
   flutter_test:

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Restaurant;
+use App\Notifications\RestaurantApplicationStatus;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -44,6 +45,11 @@ class AdminRestaurantController extends Controller
             ]);
 
             $restaurant->user->assignRole('restaurant');
+            $restaurant->user->notify(new RestaurantApplicationStatus(
+                status: 'approved',
+                restaurantId: $restaurant->id,
+                restaurantName: $restaurant->name,
+            ));
 
             return $restaurant->fresh()->load('user:id,name,email');
         });
@@ -79,6 +85,13 @@ class AdminRestaurantController extends Controller
                 'rejection_reason' => $validated['reason'],
                 'is_open' => false,
             ]);
+
+            $restaurant->user->notify(new RestaurantApplicationStatus(
+                status: 'rejected',
+                restaurantId: $restaurant->id,
+                restaurantName: $restaurant->name,
+                rejectionReason: $validated['reason'],
+            ));
 
             return $restaurant->fresh()->load('user:id,name,email');
         });

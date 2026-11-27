@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\CourierAssignmentController;
 use App\Http\Controllers\Api\V1\CourierProfileController;
 use App\Http\Controllers\Api\V1\CustomerOrderController;
 use App\Http\Controllers\Api\V1\MidtransWebhookController;
+use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\PaymentHistoryController;
 use App\Http\Controllers\Api\V1\PublicCatalogController;
@@ -134,6 +135,15 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         });
 
     Route::middleware('auth:sanctum')->group(function (): void {
+        Route::prefix('notifications')
+            ->name('notifications.')
+            ->controller(NotificationController::class)
+            ->group(function (): void {
+                Route::get('/', 'index')->name('index');
+                Route::patch('/read-all', 'markAllRead')->name('read-all');
+                Route::patch('/{notificationId}/read', 'markRead')->name('read');
+            });
+
         Route::post('/restaurants/applications', [RestaurantController::class, 'store'])
             ->middleware('role:customer,restaurant')
             ->name('restaurants.applications.store');

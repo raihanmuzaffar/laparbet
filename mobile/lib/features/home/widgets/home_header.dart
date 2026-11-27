@@ -2,162 +2,99 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/auth_background.dart';
-import '../../../core/widgets/reveal.dart';
 
-/// Header merah dengan sapaan, ikon notifikasi/keranjang, dan dua tile
-/// aksi cepat yang menumpuk di tepi bawah header.
+/// Header merah ringkas: sapaan, tombol keranjang, dan kolom pencarian.
 class HomeHeader extends StatelessWidget {
   const HomeHeader({
     super.key,
     required this.name,
     required this.cartCount,
-    required this.onBell,
+    required this.onSearch,
     required this.onCart,
-    required this.onOrders,
-    required this.onPayments,
   });
 
   final String name;
   final int cartCount;
-  final VoidCallback onBell;
+  final VoidCallback onSearch;
   final VoidCallback onCart;
-  final VoidCallback onOrders;
-  final VoidCallback onPayments;
-
-  static const double _tileHeight = 62;
-  static const double _overlap = 30;
 
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.of(context).padding.top;
-    final redHeight = top + 150;
     final first = name.trim().split(' ').first;
     final greetingName = first.isEmpty ? 'Pengguna' : first;
 
     return SizedBox(
-      height: redHeight + _overlap,
-      child: Stack(
-        children: [
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: redHeight,
-            child: ClipRRect(
-              borderRadius: const BorderRadius.vertical(
-                bottom: Radius.circular(30),
-              ),
-              child: AuthBackground(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(20, top + 16, 20, 0),
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Halo, $greetingName!',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.4,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                'Mau makan apa hari ini?',
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.8),
-                                  fontSize: 12.5,
-                                ),
-                              ),
-                            ],
+      height: top + 150,
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
+        child: AuthBackground(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20, top + 14, 20, 0),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Halo, $greetingName',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3,
+                            ),
                           ),
-                        ),
-                        _HeaderIcon(
-                          icon: Icons.notifications_none_rounded,
-                          tooltip: 'Notifikasi',
-                          onTap: onBell,
-                        ),
-                        const SizedBox(width: 10),
-                        _HeaderIcon(
-                          icon: Icons.shopping_basket_outlined,
-                          tooltip: 'Keranjang',
-                          badge: cartCount,
-                          onTap: onCart,
-                        ),
-                      ],
+                          const SizedBox(height: 2),
+                          Text(
+                            'Mau makan apa hari ini?',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.82),
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 12),
+                    _CartButton(count: cartCount, onTap: onCart),
+                  ],
                 ),
-              ),
+                const SizedBox(height: 16),
+                _SearchBar(onTap: onSearch),
+              ],
             ),
           ),
-          Positioned(
-            left: 20,
-            right: 20,
-            bottom: 0,
-            height: _tileHeight,
-            child: Reveal(
-              delay: const Duration(milliseconds: 150),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _ActionTile(
-                      icon: Icons.receipt_long_rounded,
-                      title: 'Pesanan Saya',
-                      subtitle: 'Lacak pesanan',
-                      onTap: onOrders,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _ActionTile(
-                      icon: Icons.account_balance_wallet_rounded,
-                      title: 'Pembayaran',
-                      subtitle: 'Riwayat bayar',
-                      onTap: onPayments,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _HeaderIcon extends StatelessWidget {
-  const _HeaderIcon({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-    this.badge = 0,
-  });
+class _CartButton extends StatelessWidget {
+  const _CartButton({required this.count, required this.onTap});
 
-  final IconData icon;
-  final String tooltip;
+  final int count;
   final VoidCallback onTap;
-  final int badge;
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
+    return Semantics(
+      button: true,
+      label: count > 0 ? 'Keranjang, $count item' : 'Keranjang',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: SizedBox(
-          width: 46,
-          height: 46,
+          width: 48,
+          height: 48,
           child: Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.center,
@@ -169,23 +106,27 @@ class _HeaderIcon extends StatelessWidget {
                   color: Colors.white.withValues(alpha: 0.16),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(icon, color: Colors.white, size: 22),
+                child: const Icon(
+                  Icons.shopping_basket_outlined,
+                  color: Colors.white,
+                  size: 22,
+                ),
               ),
-              if (badge > 0)
+              if (count > 0)
                 Positioned(
-                  top: 0,
+                  top: 1,
                   right: 0,
                   child: Container(
                     constraints: const BoxConstraints(minWidth: 18),
                     height: 18,
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(9),
                     ),
                     child: Text(
-                      badge > 99 ? '99+' : '$badge',
+                      count > 99 ? '99+' : '$count',
                       style: const TextStyle(
                         color: authRed,
                         fontSize: 10,
@@ -202,66 +143,145 @@ class _HeaderIcon extends StatelessWidget {
   }
 }
 
-class _ActionTile extends StatelessWidget {
-  const _ActionTile({
+class _SearchBar extends StatelessWidget {
+  const _SearchBar({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Cari menu atau warung',
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: const SizedBox(
+            height: 48,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                children: [
+                  Icon(Icons.search_rounded, color: muted, size: 22),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Cari menu atau warung',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: muted, fontSize: 14),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Baris pintasan 4 kolom di bawah header.
+class HomeQuickActions extends StatelessWidget {
+  const HomeQuickActions({
+    super.key,
+    required this.onOrders,
+    required this.onFavorites,
+    required this.onAddresses,
+    required this.onRestaurants,
+  });
+
+  final VoidCallback onOrders;
+  final VoidCallback onFavorites;
+  final VoidCallback onAddresses;
+  final VoidCallback onRestaurants;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: _QuickAction(
+              icon: Icons.receipt_long_rounded,
+              label: 'Pesanan',
+              onTap: onOrders,
+            ),
+          ),
+          Expanded(
+            child: _QuickAction(
+              icon: Icons.favorite_border_rounded,
+              label: 'Favorit',
+              onTap: onFavorites,
+            ),
+          ),
+          Expanded(
+            child: _QuickAction(
+              icon: Icons.location_on_outlined,
+              label: 'Alamat',
+              onTap: onAddresses,
+            ),
+          ),
+          Expanded(
+            child: _QuickAction(
+              icon: Icons.storefront_outlined,
+              label: 'Warung',
+              onTap: onRestaurants,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickAction extends StatelessWidget {
+  const _QuickAction({
     required this.icon,
-    required this.title,
-    required this.subtitle,
+    required this.label,
     required this.onTap,
   });
 
   final IconData icon;
-  final String title;
-  final String subtitle;
+  final String label;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
+      color: Colors.transparent,
       borderRadius: BorderRadius.circular(16),
-      elevation: 3,
-      shadowColor: const Color(0x40590912),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 52,
+                height: 52,
                 decoration: BoxDecoration(
                   color: dustyPink,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(16),
                 ),
-                child: Icon(icon, color: burgundy, size: 20),
+                child: Icon(icon, color: burgundy, size: 24),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: ink,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: muted, fontSize: 10.5),
-                    ),
-                  ],
+              const SizedBox(height: 8),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: ink,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],

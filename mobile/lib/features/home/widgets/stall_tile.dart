@@ -7,92 +7,126 @@ import '../models/catalog_models.dart';
 class StallTile extends StatelessWidget {
   const StallTile({super.key, required this.stall, required this.onTap});
 
+  static const double width = 148;
+  static const double height = 136;
+
   final Stall stall;
   final VoidCallback onTap;
+
+  static const _border = Color(0xFFF2E6E2);
 
   @override
   Widget build(BuildContext context) {
     final initial = stall.name.trim().isEmpty
         ? '?'
         : stall.name.trim()[0].toUpperCase();
+    final radius = BorderRadius.circular(16);
 
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Container(
-          width: 98,
-          padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xFFF2E6E2)),
-          ),
-          child: Column(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: SizedBox(
-                  width: 62,
-                  height: 62,
-                  child: AppImage(
-                    url: stall.logoUrl,
-                    fallback: ColoredBox(
-                      color: dustyPink,
-                      child: Center(
-                        child: Text(
-                          initial,
-                          style: const TextStyle(
-                            color: burgundy,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
+    return SizedBox(
+      width: width,
+      height: height,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: radius,
+          border: Border.all(color: _border),
+        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Opacity(
+                          opacity: stall.isOpen ? 1 : 0.55,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: SizedBox(
+                              width: 46,
+                              height: 46,
+                              child: AppImage(
+                                url: stall.logoUrl,
+                                fallback: ColoredBox(
+                                  color: dustyPink,
+                                  child: Center(
+                                    child: Text(
+                                      initial,
+                                      style: const TextStyle(
+                                        color: burgundy,
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
+                        ),
+                        const Spacer(),
+                        _StatusPill(open: stall.isOpen),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Expanded(
+                      child: Text(
+                        stall.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: ink,
+                          fontSize: 13,
+                          height: 1.25,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                  ),
+                    if (stall.menuCount > 0)
+                      Text(
+                        '${stall.menuCount} menu',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: muted, fontSize: 11),
+                      ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: Text(
-                  stall.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: ink,
-                    fontSize: 11.5,
-                    height: 1.25,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: stall.isOpen ? authCustomerGreen : muted,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    stall.isOpen ? 'Buka' : 'Tutup',
-                    style: TextStyle(
-                      color: stall.isOpen ? authCustomerGreen : muted,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+            ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.open});
+
+  final bool open;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = open ? authCustomerGreen : muted;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        open ? 'Buka' : 'Tutup',
+        style: TextStyle(
+          color: color,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );

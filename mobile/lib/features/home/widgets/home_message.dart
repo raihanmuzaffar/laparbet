@@ -23,22 +23,23 @@ class HomeMessage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 22),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0xFFF2E6E2)),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
+            width: 52,
+            height: 52,
+            decoration: const BoxDecoration(
               color: dustyPink,
-              borderRadius: BorderRadius.circular(18),
+              shape: BoxShape.circle,
             ),
-            child: Icon(icon, color: burgundy, size: 28),
+            child: Icon(icon, color: burgundy, size: 26),
           ),
           const SizedBox(height: 14),
           Text(
@@ -47,37 +48,33 @@ class HomeMessage extends StatelessWidget {
             style: const TextStyle(
               color: ink,
               fontSize: 15,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
           Text(
             body,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: muted, fontSize: 12.5, height: 1.4),
+            style: const TextStyle(color: muted, fontSize: 13, height: 1.4),
           ),
           if (actionLabel != null) ...[
             const SizedBox(height: 16),
-            TextButton(
+            FilledButton(
               onPressed: onAction,
-              style: TextButton.styleFrom(
-                foregroundColor: Colors.white,
+              style: FilledButton.styleFrom(
                 backgroundColor: burgundy,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 11,
-                ),
+                foregroundColor: Colors.white,
+                minimumSize: const Size(0, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 24),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                textStyle: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
                 ),
               ),
-              child: Text(
-                actionLabel!,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 13,
-                ),
-              ),
+              child: Text(actionLabel!),
             ),
           ],
         ],

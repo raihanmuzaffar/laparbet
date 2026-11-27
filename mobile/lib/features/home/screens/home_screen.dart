@@ -1,23 +1,42 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_notice.dart';
 import '../../../core/widgets/reveal.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../services/api_client.dart';
+import '../../../services/cart_badge_store.dart';
+import '../../favorites/favorites_store.dart';
 import '../models/catalog_models.dart';
 import '../widgets/dish_card.dart';
 import '../widgets/home_header.dart';
 import '../widgets/home_message.dart';
-import '../widgets/home_nav_bar.dart';
-import '../widgets/profile_sheet.dart';
 import '../widgets/stall_tile.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.user, required this.onLogout});
+  const HomeScreen({
+    super.key,
+    required this.user,
+    required this.onOpenCart,
+    required this.onOpenOrders,
+    required this.onOpenAddresses,
+    required this.onOpenSearch,
+    required this.onOpenFavorites,
+    required this.onOpenRestaurantList,
+    required this.onOpenRestaurant,
+    required this.onOpenDish,
+  });
 
   final Map<String, dynamic> user;
-  final VoidCallback onLogout;
+  final VoidCallback onOpenCart;
+  final VoidCallback onOpenOrders;
+  final VoidCallback onOpenAddresses;
+  final VoidCallback onOpenSearch;
+  final VoidCallback onOpenFavorites;
+  final VoidCallback onOpenRestaurantList;
+  final ValueChanged<Stall> onOpenRestaurant;
+  final void Function(Dish dish, Stall stall) onOpenDish;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -26,19 +45,32 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   static const _maxDishes = 10;
   static const _stallsToSample = 4;
+  static const _hPadding = 20.0;
+  static const _gridGap = 12.0;
 
   List<Stall> _stalls = const [];
   List<Dish> _dishes = const [];
-  final Set<int> _favorites = {};
 
   bool _loading = true;
   String? _error;
-  int _cartCount = 0;
 
   @override
   void initState() {
     super.initState();
+    CartBadgeStore.instance.addListener(_onStoreChanged);
+    FavoritesStore.instance.addListener(_onStoreChanged);
     _load();
+  }
+
+  @override
+  void dispose() {
+    CartBadgeStore.instance.removeListener(_onStoreChanged);
+    FavoritesStore.instance.removeListener(_onStoreChanged);
+    super.dispose();
+  }
+
+  void _onStoreChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _load() async {
@@ -50,6 +82,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     try {
+      await FavoritesStore.instance.ensureLoaded();
       final rows = await ApiClient.instance.restaurants(perPage: 12);
       final stalls = rows.map(Stall.fromJson).toList();
 
@@ -66,7 +99,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _dishes = _interleave(menus);
         _loading = false;
       });
-      _loadCartCount();
+      await CartBadgeStore.instance.refresh();
     } on ApiException catch (error) {
       if (mounted) {
         setState(() {
@@ -111,20 +144,23 @@ class _HomeScreenState extends State<HomeScreen> {
     return result;
   }
 
-  Future<void> _loadCartCount() async {
-    try {
-      final count = await ApiClient.instance.cartItemCount();
-      if (mounted) setState(() => _cartCount = count);
-    } catch (_) {
-      // Keranjang hanya untuk pelanggan; badge dibiarkan kosong bila gagal.
+  Stall _stallFor(Dish dish) {
+    for (final stall in _stalls) {
+      if (stall.id == dish.stallId) return stall;
     }
+    return Stall(
+      id: dish.stallId,
+      name: dish.stallName,
+      isOpen: dish.stallOpen,
+      menuCount: 0,
+    );
   }
 
   Future<bool> _addToCart(Dish dish) async {
     try {
       await ApiClient.instance.addToCart(dish.id);
+      await CartBadgeStore.instance.refresh();
       if (!mounted) return true;
-      setState(() => _cartCount += 1);
       showAppNotice(context, '${dish.name} masuk ke keranjang.');
       return true;
     } on ApiException catch (error) {
@@ -138,80 +174,81 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _toggleFavorite(Dish dish) {
-    setState(() {
-      if (!_favorites.remove(dish.id)) _favorites.add(dish.id);
-    });
-  }
-
-  void _soon(String what) => showAppNotice(context, '$what segera hadir.');
-
-  void _onNavSelected(int index) {
-    if (index == 0) return;
-    if (index == HomeNavBar.labels.length - 1) {
-      showProfileSheet(context, user: widget.user, onLogout: widget.onLogout);
-      return;
-    }
-    _soon('Halaman ${HomeNavBar.labels[index]}');
+  Future<void> _toggleFavorite(Dish dish) async {
+    await FavoritesStore.instance.toggleDish(dish);
   }
 
   @override
   Widget build(BuildContext context) {
     final name = widget.user['name']?.toString() ?? 'Pengguna';
     final failed = _error != null && _stalls.isEmpty;
+    final media = MediaQuery.of(context);
 
-    return Scaffold(
-      backgroundColor: cream,
-      body: RefreshIndicator(
-        color: burgundy,
-        edgeOffset: MediaQuery.of(context).padding.top + 20,
-        onRefresh: _load,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverToBoxAdapter(
-              child: HomeHeader(
-                name: name,
-                cartCount: _cartCount,
-                onBell: () => _soon('Notifikasi'),
-                onCart: () => _soon('Halaman keranjang'),
-                onOrders: () => _soon('Halaman pesanan'),
-                onPayments: () => _soon('Riwayat pembayaran'),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: cream,
+        body: RefreshIndicator(
+          color: burgundy,
+          edgeOffset: media.padding.top + 20,
+          onRefresh: _load,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverToBoxAdapter(
+                child: HomeHeader(
+                  name: name,
+                  cartCount: CartBadgeStore.instance.count,
+                  onSearch: widget.onOpenSearch,
+                  onCart: widget.onOpenCart,
+                ),
               ),
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 24)),
-            if (failed)
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                sliver: SliverToBoxAdapter(
-                  child: HomeMessage(
-                    icon: Icons.wifi_off_rounded,
-                    title: 'Gagal memuat beranda',
-                    body: _error!,
-                    actionLabel: 'Coba lagi',
-                    onAction: _load,
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Reveal(
+                    delay: const Duration(milliseconds: 100),
+                    child: HomeQuickActions(
+                      onOrders: widget.onOpenOrders,
+                      onFavorites: widget.onOpenFavorites,
+                      onAddresses: widget.onOpenAddresses,
+                      onRestaurants: widget.onOpenRestaurantList,
+                    ),
                   ),
                 ),
-              )
-            else ...[
-              ..._stallSection(),
-              const SliverToBoxAdapter(child: SizedBox(height: 26)),
-              ..._dishSection(),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              if (failed)
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: _hPadding),
+                  sliver: SliverToBoxAdapter(
+                    child: HomeMessage(
+                      icon: Icons.wifi_off_rounded,
+                      title: 'Gagal memuat beranda',
+                      body: _error!,
+                      actionLabel: 'Coba lagi',
+                      onAction: _load,
+                    ),
+                  ),
+                )
+              else ...[
+                ..._stallSection(),
+                const SliverToBoxAdapter(child: SizedBox(height: 28)),
+                ..._dishSection(),
+              ],
+              SliverToBoxAdapter(
+                child: SizedBox(height: media.padding.bottom + 28),
+              ),
             ],
-            const SliverToBoxAdapter(child: SizedBox(height: 28)),
-          ],
+          ),
         ),
-      ),
-      bottomNavigationBar: HomeNavBar(
-        selectedIndex: 0,
-        onSelected: _onNavSelected,
       ),
     );
   }
 
   Widget _sectionTitle(String title, {String? action, VoidCallback? onAction}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.symmetric(horizontal: _hPadding),
       child: Row(
         children: [
           Expanded(
@@ -219,25 +256,35 @@ class _HomeScreenState extends State<HomeScreen> {
               title,
               style: const TextStyle(
                 color: ink,
-                fontSize: 17,
+                fontSize: 18,
                 fontWeight: FontWeight.w800,
-                letterSpacing: -0.2,
+                letterSpacing: -0.3,
               ),
             ),
           ),
           if (action != null)
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
               onTap: onAction,
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Text(
-                  '$action ›',
-                  style: const TextStyle(
-                    color: authRed,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                  ),
+                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      action,
+                      style: const TextStyle(
+                        color: authRed,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: authRed,
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -252,7 +299,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: _sectionTitle(
           'Warung Online',
           action: _stalls.isEmpty ? null : 'Lihat semua',
-          onAction: () => _soon('Daftar semua warung'),
+          onAction: widget.onOpenRestaurantList,
         ),
       ),
       const SliverToBoxAdapter(child: SizedBox(height: 12)),
@@ -261,18 +308,21 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _stallStrip() {
-    if (_loading) {
+    if (_loading && _stalls.isEmpty) {
       return SkeletonPulse(
         child: SizedBox(
-          height: 132,
+          height: StallTile.height,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+            padding: const EdgeInsets.symmetric(horizontal: _hPadding),
             itemCount: 4,
             separatorBuilder: (context, index) => const SizedBox(width: 12),
-            itemBuilder: (context, index) =>
-                const SkeletonBox(width: 98, height: 132, radius: 18),
+            itemBuilder: (context, index) => const SkeletonBox(
+              width: StallTile.width,
+              height: StallTile.height,
+              radius: 16,
+            ),
           ),
         ),
       );
@@ -280,7 +330,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (_stalls.isEmpty) {
       return const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 20),
+        padding: EdgeInsets.symmetric(horizontal: _hPadding),
         child: HomeMessage(
           icon: Icons.storefront_rounded,
           title: 'Belum ada warung',
@@ -290,10 +340,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     return SizedBox(
-      height: 132,
+      height: StallTile.height,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(horizontal: _hPadding),
         itemCount: _stalls.length,
         separatorBuilder: (context, index) => const SizedBox(width: 12),
         itemBuilder: (context, index) {
@@ -303,7 +353,7 @@ class _HomeScreenState extends State<HomeScreen> {
             offset: 0,
             child: StallTile(
               stall: stall,
-              onTap: () => _soon('Halaman ${stall.name}'),
+              onTap: () => widget.onOpenRestaurant(stall),
             ),
           );
         },
@@ -315,14 +365,14 @@ class _HomeScreenState extends State<HomeScreen> {
     return [
       SliverToBoxAdapter(child: _sectionTitle('Menu Pilihan')),
       const SliverToBoxAdapter(child: SizedBox(height: 12)),
-      if (_loading)
+      if (_loading && _dishes.isEmpty)
         SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: _hPadding),
           sliver: SliverToBoxAdapter(child: _dishSkeleton()),
         )
       else if (_dishes.isEmpty)
         const SliverPadding(
-          padding: EdgeInsets.symmetric(horizontal: 20),
+          padding: EdgeInsets.symmetric(horizontal: _hPadding),
           sliver: SliverToBoxAdapter(
             child: HomeMessage(
               icon: Icons.ramen_dining_rounded,
@@ -333,20 +383,33 @@ class _HomeScreenState extends State<HomeScreen> {
         )
       else
         SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          sliver: SliverList.separated(
-            itemCount: _dishes.length,
-            separatorBuilder: (context, index) => const SizedBox(height: 18),
-            itemBuilder: (context, index) {
-              final dish = _dishes[index];
-              return Reveal(
-                delay: Duration(milliseconds: 80 * index.clamp(0, 3).toInt()),
-                child: DishCard(
-                  dish: dish,
-                  favorite: _favorites.contains(dish.id),
-                  onFavorite: () => _toggleFavorite(dish),
-                  onAdd: () => _addToCart(dish),
+          padding: const EdgeInsets.symmetric(horizontal: _hPadding),
+          sliver: SliverLayoutBuilder(
+            builder: (context, constraints) {
+              final cardWidth = (constraints.crossAxisExtent - _gridGap) / 2;
+              return SliverGrid.builder(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: _gridGap,
+                  crossAxisSpacing: _gridGap,
+                  mainAxisExtent: DishCard.heightFor(cardWidth),
                 ),
+                itemCount: _dishes.length,
+                itemBuilder: (context, index) {
+                  final dish = _dishes[index];
+                  return Reveal(
+                    delay: Duration(
+                      milliseconds: 60 * index.clamp(0, 3).toInt(),
+                    ),
+                    child: DishCard(
+                      dish: dish,
+                      favorite: FavoritesStore.instance.isDishFavorite(dish.id),
+                      onFavorite: () => _toggleFavorite(dish),
+                      onAdd: () => _addToCart(dish),
+                      onTap: () => widget.onOpenDish(dish, _stallFor(dish)),
+                    ),
+                  );
+                },
               );
             },
           ),
@@ -355,22 +418,29 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _dishSkeleton() {
-    Widget card() => Column(
+    Widget card() => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: const [
+          AspectRatio(
+            aspectRatio: 1.25,
+            child: SkeletonBox(radius: 16),
+          ),
+          SizedBox(height: 10),
+          SkeletonBox(width: 110, height: 13, radius: 6),
+          SizedBox(height: 8),
+          SkeletonBox(width: 70, height: 11, radius: 6),
+        ],
+      ),
+    );
+
+    Widget row() => Row(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const AspectRatio(
-          aspectRatio: 16 / 10,
-          child: SkeletonBox(radius: 22),
-        ),
-        const SizedBox(height: 12),
-        const SkeletonBox(width: 180, height: 16, radius: 6),
-        const SizedBox(height: 8),
-        const SkeletonBox(width: 110, height: 12, radius: 6),
-      ],
+      children: [card(), const SizedBox(width: _gridGap), card()],
     );
 
     return SkeletonPulse(
-      child: Column(children: [card(), const SizedBox(height: 22), card()]),
+      child: Column(children: [row(), const SizedBox(height: 20), row()]),
     );
   }
 }

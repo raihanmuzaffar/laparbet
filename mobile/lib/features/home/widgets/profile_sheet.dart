@@ -17,12 +17,12 @@ Future<void> showProfileSheet(
     backgroundColor: Colors.white,
     showDragHandle: true,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
     builder: (sheetContext) {
       return SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -30,17 +30,17 @@ Future<void> showProfileSheet(
               Row(
                 children: [
                   Container(
-                    width: 54,
-                    height: 54,
+                    width: 56,
+                    height: 56,
                     alignment: Alignment.center,
                     decoration: const BoxDecoration(
-                      color: authRed,
+                      color: dustyPink,
                       shape: BoxShape.circle,
                     ),
                     child: Text(
                       initial,
                       style: const TextStyle(
-                        color: Colors.white,
+                        color: burgundy,
                         fontSize: 22,
                         fontWeight: FontWeight.w800,
                       ),
@@ -59,6 +59,7 @@ Future<void> showProfileSheet(
                             color: ink,
                             fontSize: 17,
                             fontWeight: FontWeight.w800,
+                            letterSpacing: -0.2,
                           ),
                         ),
                         if (email.isNotEmpty) ...[
@@ -67,7 +68,7 @@ Future<void> showProfileSheet(
                             email,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: muted, fontSize: 12.5),
+                            style: const TextStyle(color: muted, fontSize: 13),
                           ),
                         ],
                       ],
@@ -77,30 +78,32 @@ Future<void> showProfileSheet(
               ),
               const SizedBox(height: 20),
               const Divider(height: 1, color: Color(0xFFF2E6E2)),
-              const SizedBox(height: 8),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: dustyPink,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.logout_rounded, color: burgundy),
-                ),
-                title: const Text(
-                  'Keluar',
-                  style: TextStyle(
-                    color: ink,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14.5,
-                  ),
-                ),
+              const SizedBox(height: 4),
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   onLogout();
                 },
+                child: const SizedBox(
+                  height: 56,
+                  child: Row(
+                    children: [
+                      Icon(Icons.logout_rounded, color: authRed, size: 22),
+                      SizedBox(width: 14),
+                      Expanded(
+                        child: Text(
+                          'Keluar',
+                          style: TextStyle(
+                            color: authRed,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
