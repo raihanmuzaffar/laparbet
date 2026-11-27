@@ -1,0 +1,11 @@
+.git
+**/.git
+**/.env
+**/.env.*
+!**/.env.example
+backend/vendor
+backend/node_modules
+backend/database/*.sqlite
+backend/storage/logs/*
+mobile
+docs

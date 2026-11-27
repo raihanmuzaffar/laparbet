@@ -1,0 +1,215 @@
+<?php
+
+use App\Http\Controllers\Api\V1\AdminCourierController;
+use App\Http\Controllers\Api\V1\AdminPaymentController;
+use App\Http\Controllers\Api\V1\AdminRestaurantController;
+use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\CartController;
+use App\Http\Controllers\Api\V1\ChatController;
+use App\Http\Controllers\Api\V1\CheckoutController;
+use App\Http\Controllers\Api\V1\CourierAssignmentController;
+use App\Http\Controllers\Api\V1\CourierProfileController;
+use App\Http\Controllers\Api\V1\CustomerOrderController;
+use App\Http\Controllers\Api\V1\MidtransWebhookController;
+use App\Http\Controllers\Api\V1\PaymentController;
+use App\Http\Controllers\Api\V1\PaymentHistoryController;
+use App\Http\Controllers\Api\V1\PublicCatalogController;
+use App\Http\Controllers\Api\V1\RestaurantController;
+use App\Http\Controllers\Api\V1\RestaurantMenuController;
+use App\Http\Controllers\Api\V1\RestaurantOrderController;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1')->name('api.v1.')->group(function (): void {
+    Route::prefix('public')
+        ->name('public.')
+        ->controller(PublicCatalogController::class)
+        ->group(function (): void {
+            Route::get('/restaurants', 'restaurants')
+                ->name('restaurants.index');
+
+            Route::get('/restaurants/{restaurant}', 'showRestaurant')
+                ->name('restaurants.show');
+
+            Route::get('/restaurants/{restaurant}/menu-items', 'restaurantMenus')
+                ->name('restaurants.menu-items');
+
+            Route::get('/menu-categories', 'categories')
+                ->name('menu-categories.index');
+        });
+
+    Route::prefix('auth')->name('auth.')->group(function (): void {
+        Route::middleware('throttle:5,1')->group(function (): void {
+            Route::post('/register', [AuthController::class, 'register'])
+                ->name('register');
+
+            Route::post('/login', [AuthController::class, 'login'])
+                ->name('login');
+        });
+
+        Route::middleware('auth:sanctum')->group(function (): void {
+            Route::get('/me', [AuthController::class, 'me'])
+                ->name('me');
+
+            Route::post('/logout', [AuthController::class, 'logout'])
+                ->name('logout');
+        });
+    });
+
+    Route::middleware(['auth:sanctum', 'role:courier'])
+        ->prefix('courier')
+        ->name('courier.')
+        ->controller(CourierProfileController::class)
+        ->group(function (): void {
+            Route::get('/profile', 'show')->name('profile.show');
+            Route::post('/profile', 'store')->name('profile.store');
+            Route::patch('/profile', 'update')->name('profile.update');
+            Route::patch('/availability', 'updateAvailability')->name('availability.update');
+        });
+
+    Route::middleware(['auth:sanctum', 'role:courier'])
+        ->prefix('courier/assignments')
+        ->name('courier.assignments.')
+        ->controller(CourierAssignmentController::class)
+        ->group(function (): void {
+            Route::get('/', 'index')->name('index');
+            Route::patch('/{assignment}/accept', 'accept')->name('accept');
+            Route::patch('/{assignment}/reject', 'reject')->name('reject');
+            Route::patch('/{assignment}/pickup', 'pickup')->name('pickup');
+            Route::patch('/{assignment}/start-delivery', 'startDelivery')->name('start-delivery');
+            Route::patch('/{assignment}/complete', 'complete')->name('complete');
+        });
+
+    Route::middleware(['auth:sanctum', 'role:customer'])
+        ->prefix('cart')
+        ->name('cart.')
+        ->controller(CartController::class)
+        ->group(function (): void {
+            Route::get('/', 'index')->name('index');
+            Route::post('/items', 'store')->name('items.store');
+            Route::patch('/items/{cartItem}', 'update')->name('items.update');
+            Route::delete('/items/{cartItem}', 'destroy')->name('items.destroy');
+            Route::delete('/', 'clear')->name('clear');
+        });
+
+    Route::post('/webhooks/midtrans', [MidtransWebhookController::class, 'handle'])
+        ->name('webhooks.midtrans');
+
+    Route::middleware(['auth:sanctum', 'role:customer'])
+        ->prefix('payments')
+        ->name('payments.')
+        ->controller(PaymentHistoryController::class)
+        ->group(function (): void {
+            Route::get('/', 'index')->name('index');
+            Route::get('/{payment}', 'show')->name('show');
+        });
+
+    Route::middleware(['auth:sanctum', 'role:customer'])
+        ->post('/payments/{payment}/initialize', [PaymentController::class, 'initialize'])
+        ->name('payments.initialize');
+
+    Route::middleware(['auth:sanctum', 'role:customer'])
+        ->get('/payments/{payment}/status', [PaymentController::class, 'status'])
+        ->name('payments.status');
+
+    Route::post('/checkout', [CheckoutController::class, 'store'])
+        ->middleware(['auth:sanctum', 'role:customer'])
+        ->name('checkout.store');
+
+    Route::middleware(['auth:sanctum', 'role:customer'])
+        ->prefix('orders')
+        ->name('orders.')
+        ->controller(CustomerOrderController::class)
+        ->group(function (): void {
+            Route::get('/', 'index')->name('index');
+            Route::get('/{order}', 'show')->name('show');
+        });
+
+    Route::middleware('auth:sanctum')
+        ->prefix('orders/{order}/chat')
+        ->name('orders.chat.')
+        ->controller(ChatController::class)
+        ->group(function (): void {
+            Route::get('/', 'index')->name('index');
+            Route::post('/messages', 'store')->name('messages.store');
+        });
+
+    Route::middleware('auth:sanctum')->group(function (): void {
+        Route::post('/restaurants/applications', [RestaurantController::class, 'store'])
+            ->middleware('role:customer,restaurant')
+            ->name('restaurants.applications.store');
+
+        Route::middleware('role:restaurant')
+            ->prefix('restaurants')
+            ->name('restaurants.')
+            ->group(function (): void {
+                Route::get('/', [RestaurantController::class, 'index'])
+                    ->name('index');
+
+                Route::get('/{restaurant}', [RestaurantController::class, 'show'])
+                    ->name('show');
+
+                Route::match(['put', 'patch'], '/{restaurant}', [RestaurantController::class, 'update'])
+                    ->name('update');
+
+                Route::prefix('/{restaurant}/orders')
+                    ->name('orders.')
+                    ->controller(RestaurantOrderController::class)
+                    ->group(function (): void {
+                        Route::get('/', 'index')->name('index');
+                        Route::get('/{order}', 'show')->name('show');
+                        Route::patch('/{order}/confirm', 'confirm')->name('confirm');
+                        Route::patch('/{order}/reject', 'reject')->name('reject');
+                        Route::patch('/{order}/preparing', 'preparing')->name('preparing');
+                        Route::patch('/{order}/ready', 'ready')->name('ready');
+                    });
+
+                Route::prefix('/{restaurant}/menu-items')
+                    ->name('menu-items.')
+                    ->controller(RestaurantMenuController::class)
+                    ->group(function (): void {
+                        Route::get('/', 'index')->name('index');
+                        Route::post('/', 'store')->name('store');
+                        Route::get('/{menuItem}', 'show')->name('show');
+                        Route::patch('/{menuItem}', 'update')->name('update');
+                        Route::delete('/{menuItem}', 'destroy')->name('destroy');
+                    });
+
+            });
+
+        Route::middleware('role:admin')
+            ->prefix('admin/payments')
+            ->name('admin.payments.')
+            ->controller(AdminPaymentController::class)
+            ->group(function (): void {
+                Route::get('/', 'index')->name('index');
+                Route::get('/{payment}', 'show')->name('show');
+            });
+
+        Route::middleware('role:admin')
+            ->prefix('admin')
+            ->name('admin.')
+            ->controller(AdminCourierController::class)
+            ->group(function (): void {
+                Route::get('/couriers', 'index')->name('couriers.index');
+                Route::get('/couriers/{courier}', 'show')->name('couriers.show');
+                Route::patch('/couriers/{courier}/verify', 'verify')->name('couriers.verify');
+                Route::patch('/couriers/{courier}/revoke', 'revoke')->name('couriers.revoke');
+                Route::get('/delivery-orders', 'deliveryOrders')->name('delivery-orders.index');
+                Route::post('/orders/{order}/assign-courier', 'assignCourier')->name('orders.assign-courier');
+            });
+
+        Route::middleware('role:admin')
+            ->prefix('admin/restaurants')
+            ->name('admin.restaurants.')
+            ->group(function (): void {
+                Route::get('/applications', [AdminRestaurantController::class, 'index'])
+                    ->name('applications.index');
+
+                Route::patch('/{restaurant}/approve', [AdminRestaurantController::class, 'approve'])
+                    ->name('approve');
+
+                Route::patch('/{restaurant}/reject', [AdminRestaurantController::class, 'reject'])
+                    ->name('reject');
+            });
+    });
+});
