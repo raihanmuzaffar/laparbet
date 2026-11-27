@@ -20,7 +20,7 @@ class LaparbetApp extends StatelessWidget {
           secondary: coral,
           surface: cream,
         ),
-        fontFamily: 'Roboto',
+        fontFamily: 'Inter',
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
           fillColor: const Color(0xFFFFFCFC),

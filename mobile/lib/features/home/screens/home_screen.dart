@@ -1,9 +1,17 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/widgets/app_notice.dart';
+import '../../../core/widgets/reveal.dart';
+import '../../../core/widgets/skeleton.dart';
+import '../../../services/api_client.dart';
+import '../models/catalog_models.dart';
+import '../widgets/dish_card.dart';
 import '../widgets/home_header.dart';
-import '../widgets/promo_banner.dart';
-import '../widgets/restaurant_card.dart';
+import '../widgets/home_message.dart';
+import '../widgets/home_nav_bar.dart';
+import '../widgets/profile_sheet.dart';
+import '../widgets/stall_tile.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.user, required this.onLogout});
@@ -16,305 +24,353 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final _searchController = TextEditingController();
+  static const _maxDishes = 10;
+  static const _stallsToSample = 4;
 
-  String _selectedCategory = 'Semua';
-  int _selectedIndex = 0;
+  List<Stall> _stalls = const [];
+  List<Dish> _dishes = const [];
+  final Set<int> _favorites = {};
 
-  static const _categories = [
-    ('Semua', Icons.grid_view_rounded),
-    ('Ayam', Icons.lunch_dining_rounded),
-    ('Mie', Icons.ramen_dining_rounded),
-    ('Minuman', Icons.local_cafe_rounded),
-    ('Camilan', Icons.bakery_dining_rounded),
-  ];
-
-  static const _restaurants = [
-    (
-      name: 'Ayam Bakar Nusantara',
-      category: 'Ayam • Indonesia',
-      rating: '4.8',
-      deliveryTime: '20–30 mnt',
-      icon: Icons.dinner_dining_rounded,
-      filter: 'Ayam',
-    ),
-    (
-      name: 'Mie Aceh Bang Jali',
-      category: 'Mie • Aceh',
-      rating: '4.9',
-      deliveryTime: '25–35 mnt',
-      icon: Icons.ramen_dining_rounded,
-      filter: 'Mie',
-    ),
-    (
-      name: 'Kopi Sudut Kota',
-      category: 'Kopi • Minuman',
-      rating: '4.7',
-      deliveryTime: '15–25 mnt',
-      icon: Icons.local_cafe_rounded,
-      filter: 'Minuman',
-    ),
-    (
-      name: 'Roti Manis',
-      category: 'Roti • Camilan',
-      rating: '4.6',
-      deliveryTime: '15–25 mnt',
-      icon: Icons.bakery_dining_rounded,
-      filter: 'Camilan',
-    ),
-  ];
+  bool _loading = true;
+  String? _error;
+  int _cartCount = 0;
 
   @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _load();
   }
 
-  void _onNavigationSelected(int index) {
-    if (index == 0) {
-      setState(() => _selectedIndex = index);
-      return;
+  Future<void> _load() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Halaman ini belum tersedia.'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    try {
+      final rows = await ApiClient.instance.restaurants(perPage: 12);
+      final stalls = rows.map(Stall.fromJson).toList();
+
+      // Ambil menu dari beberapa warung yang buka dan punya menu.
+      final sample = stalls.where((s) => s.menuCount > 0).toList()
+        ..sort((a, b) => (b.isOpen ? 1 : 0) - (a.isOpen ? 1 : 0));
+      final menus = await Future.wait(
+        sample.take(_stallsToSample).map(_menusFor),
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _stalls = stalls;
+        _dishes = _interleave(menus);
+        _loading = false;
+      });
+      _loadCartCount();
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error.message;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = 'Tidak dapat terhubung ke server. Periksa koneksi API.';
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Future<List<Dish>> _menusFor(Stall stall) async {
+    try {
+      final rows = await ApiClient.instance.menuItems(stall.id, perPage: 5);
+      return rows.map((row) => Dish.fromJson(row, stall)).toList();
+    } catch (_) {
+      return const <Dish>[];
+    }
+  }
+
+  /// Selang-seling antar warung supaya daftar tidak didominasi satu warung.
+  List<Dish> _interleave(List<List<Dish>> lists) {
+    final result = <Dish>[];
+    var round = 0;
+    while (result.length < _maxDishes) {
+      var added = false;
+      for (final list in lists) {
+        if (round < list.length && result.length < _maxDishes) {
+          result.add(list[round]);
+          added = true;
+        }
+      }
+      if (!added) break;
+      round++;
+    }
+    return result;
+  }
+
+  Future<void> _loadCartCount() async {
+    try {
+      final count = await ApiClient.instance.cartItemCount();
+      if (mounted) setState(() => _cartCount = count);
+    } catch (_) {
+      // Keranjang hanya untuk pelanggan; badge dibiarkan kosong bila gagal.
+    }
+  }
+
+  Future<bool> _addToCart(Dish dish) async {
+    try {
+      await ApiClient.instance.addToCart(dish.id);
+      if (!mounted) return true;
+      setState(() => _cartCount += 1);
+      showAppNotice(context, '${dish.name} masuk ke keranjang.');
+      return true;
+    } on ApiException catch (error) {
+      if (mounted) showAppNotice(context, error.message);
+      return false;
+    } catch (_) {
+      if (mounted) {
+        showAppNotice(context, 'Tidak dapat terhubung ke server.');
+      }
+      return false;
+    }
+  }
+
+  void _toggleFavorite(Dish dish) {
+    setState(() {
+      if (!_favorites.remove(dish.id)) _favorites.add(dish.id);
+    });
+  }
+
+  void _soon(String what) => showAppNotice(context, '$what segera hadir.');
+
+  void _onNavSelected(int index) {
+    if (index == 0) return;
+    if (index == HomeNavBar.labels.length - 1) {
+      showProfileSheet(context, user: widget.user, onLogout: widget.onLogout);
+      return;
+    }
+    _soon('Halaman ${HomeNavBar.labels[index]}');
   }
 
   @override
   Widget build(BuildContext context) {
     final name = widget.user['name']?.toString() ?? 'Pengguna';
-    final query = _searchController.text.trim().toLowerCase();
-
-    final visibleRestaurants = _restaurants.where((restaurant) {
-      final matchesCategory =
-          _selectedCategory == 'Semua' ||
-          restaurant.filter == _selectedCategory;
-
-      final matchesSearch =
-          query.isEmpty ||
-          restaurant.name.toLowerCase().contains(query) ||
-          restaurant.category.toLowerCase().contains(query);
-
-      return matchesCategory && matchesSearch;
-    }).toList();
+    final failed = _error != null && _stalls.isEmpty;
 
     return Scaffold(
       backgroundColor: cream,
-      body: SafeArea(
+      body: RefreshIndicator(
+        color: burgundy,
+        edgeOffset: MediaQuery.of(context).padding.top + 20,
+        onRefresh: _load,
         child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate([
-                  HomeHeader(name: name, onLogout: widget.onLogout),
-                  const SizedBox(height: 22),
-                  TextField(
-                    controller: _searchController,
-                    onChanged: (_) => setState(() {}),
-                    textInputAction: TextInputAction.search,
-                    decoration: InputDecoration(
-                      hintText: 'Cari makanan atau restoran',
-                      hintStyle: const TextStyle(color: muted, fontSize: 13),
-                      prefixIcon: const Icon(
-                        Icons.search_rounded,
-                        color: burgundy,
-                      ),
-                      suffixIcon: _searchController.text.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: 'Hapus pencarian',
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() {});
-                              },
-                              icon: const Icon(Icons.close_rounded),
-                            ),
-                      filled: true,
-                      fillColor: Colors.white,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 16),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: const BorderSide(color: Color(0xFFF0E4E1)),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: const BorderSide(color: Color(0xFFF0E4E1)),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: const BorderSide(
-                          color: burgundy,
-                          width: 1.4,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 22),
-                  const PromoBanner(),
-                  const SizedBox(height: 26),
-                  const Text(
-                    'Jelajahi kategori',
-                    style: TextStyle(
-                      color: ink,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 13),
-                  SizedBox(
-                    height: 42,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: _categories.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (context, index) {
-                        final category = _categories[index];
-                        final selected = _selectedCategory == category.$1;
-
-                        return ChoiceChip(
-                          selected: selected,
-                          showCheckmark: false,
-                          onSelected: (_) {
-                            setState(() {
-                              _selectedCategory = category.$1;
-                            });
-                          },
-                          avatar: Icon(
-                            category.$2,
-                            size: 17,
-                            color: selected ? Colors.white : burgundy,
-                          ),
-                          label: Text(category.$1),
-                          labelStyle: TextStyle(
-                            color: selected ? Colors.white : ink,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          backgroundColor: Colors.white,
-                          selectedColor: burgundy,
-                          side: BorderSide(
-                            color: selected
-                                ? burgundy
-                                : const Color(0xFFF0E4E1),
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(24),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 26),
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Restoran pilihan',
-                          style: TextStyle(
-                            color: ink,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        '${visibleRestaurants.length} tempat',
-                        style: const TextStyle(color: muted, fontSize: 12),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 13),
-                  if (visibleRestaurants.isEmpty)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: const Column(
-                        children: [
-                          Icon(
-                            Icons.search_off_rounded,
-                            color: muted,
-                            size: 34,
-                          ),
-                          SizedBox(height: 8),
-                          Text(
-                            'Restoran tidak ditemukan',
-                            style: TextStyle(
-                              color: ink,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            'Coba kata kunci atau kategori lain.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: muted, fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    ...visibleRestaurants.map(
-                      (restaurant) => Padding(
-                        padding: const EdgeInsets.only(bottom: 11),
-                        child: RestaurantCard(
-                          name: restaurant.name,
-                          category: restaurant.category,
-                          rating: restaurant.rating,
-                          deliveryTime: restaurant.deliveryTime,
-                          icon: restaurant.icon,
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 8),
-                  const Center(
-                    child: Text(
-                      'Data restoran masih berupa contoh',
-                      style: TextStyle(color: muted, fontSize: 11),
-                    ),
-                  ),
-                ]),
+            SliverToBoxAdapter(
+              child: HomeHeader(
+                name: name,
+                cartCount: _cartCount,
+                onBell: () => _soon('Notifikasi'),
+                onCart: () => _soon('Halaman keranjang'),
+                onOrders: () => _soon('Halaman pesanan'),
+                onPayments: () => _soon('Riwayat pembayaran'),
               ),
             ),
+            const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            if (failed)
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                sliver: SliverToBoxAdapter(
+                  child: HomeMessage(
+                    icon: Icons.wifi_off_rounded,
+                    title: 'Gagal memuat beranda',
+                    body: _error!,
+                    actionLabel: 'Coba lagi',
+                    onAction: _load,
+                  ),
+                ),
+              )
+            else ...[
+              ..._stallSection(),
+              const SliverToBoxAdapter(child: SizedBox(height: 26)),
+              ..._dishSection(),
+            ],
+            const SliverToBoxAdapter(child: SizedBox(height: 28)),
           ],
         ),
       ),
-      bottomNavigationBar: NavigationBar(
-        backgroundColor: Colors.white,
-        indicatorColor: const Color(0xFFF8E2E4),
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: _onNavigationSelected,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
-            label: 'Beranda',
+      bottomNavigationBar: HomeNavBar(
+        selectedIndex: 0,
+        onSelected: _onNavSelected,
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String title, {String? action, VoidCallback? onAction}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: const TextStyle(
+                color: ink,
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.2,
+              ),
+            ),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long_rounded),
-            label: 'Pesanan',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.favorite_border_rounded),
-            selectedIcon: Icon(Icons.favorite_rounded),
-            label: 'Favorit',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline_rounded),
-            selectedIcon: Icon(Icons.person_rounded),
-            label: 'Profil',
-          ),
+          if (action != null)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onAction,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  '$action ›',
+                  style: const TextStyle(
+                    color: authRed,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
+    );
+  }
+
+  List<Widget> _stallSection() {
+    return [
+      SliverToBoxAdapter(
+        child: _sectionTitle(
+          'Warung Online',
+          action: _stalls.isEmpty ? null : 'Lihat semua',
+          onAction: () => _soon('Daftar semua warung'),
+        ),
+      ),
+      const SliverToBoxAdapter(child: SizedBox(height: 12)),
+      SliverToBoxAdapter(child: _stallStrip()),
+    ];
+  }
+
+  Widget _stallStrip() {
+    if (_loading) {
+      return SkeletonPulse(
+        child: SizedBox(
+          height: 132,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            itemCount: 4,
+            separatorBuilder: (context, index) => const SizedBox(width: 12),
+            itemBuilder: (context, index) =>
+                const SkeletonBox(width: 98, height: 132, radius: 18),
+          ),
+        ),
+      );
+    }
+
+    if (_stalls.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 20),
+        child: HomeMessage(
+          icon: Icons.storefront_rounded,
+          title: 'Belum ada warung',
+          body: 'Warung yang sudah buka akan muncul di sini.',
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 132,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        itemCount: _stalls.length,
+        separatorBuilder: (context, index) => const SizedBox(width: 12),
+        itemBuilder: (context, index) {
+          final stall = _stalls[index];
+          return Reveal(
+            delay: Duration(milliseconds: 60 * index.clamp(0, 6).toInt()),
+            offset: 0,
+            child: StallTile(
+              stall: stall,
+              onTap: () => _soon('Halaman ${stall.name}'),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  List<Widget> _dishSection() {
+    return [
+      SliverToBoxAdapter(child: _sectionTitle('Menu Pilihan')),
+      const SliverToBoxAdapter(child: SizedBox(height: 12)),
+      if (_loading)
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          sliver: SliverToBoxAdapter(child: _dishSkeleton()),
+        )
+      else if (_dishes.isEmpty)
+        const SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: 20),
+          sliver: SliverToBoxAdapter(
+            child: HomeMessage(
+              icon: Icons.ramen_dining_rounded,
+              title: 'Belum ada menu',
+              body: 'Menu dari warung yang buka akan tampil di sini.',
+            ),
+          ),
+        )
+      else
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          sliver: SliverList.separated(
+            itemCount: _dishes.length,
+            separatorBuilder: (context, index) => const SizedBox(height: 18),
+            itemBuilder: (context, index) {
+              final dish = _dishes[index];
+              return Reveal(
+                delay: Duration(milliseconds: 80 * index.clamp(0, 3).toInt()),
+                child: DishCard(
+                  dish: dish,
+                  favorite: _favorites.contains(dish.id),
+                  onFavorite: () => _toggleFavorite(dish),
+                  onAdd: () => _addToCart(dish),
+                ),
+              );
+            },
+          ),
+        ),
+    ];
+  }
+
+  Widget _dishSkeleton() {
+    Widget card() => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const AspectRatio(
+          aspectRatio: 16 / 10,
+          child: SkeletonBox(radius: 22),
+        ),
+        const SizedBox(height: 12),
+        const SkeletonBox(width: 180, height: 16, radius: 6),
+        const SizedBox(height: 8),
+        const SkeletonBox(width: 110, height: 12, radius: 6),
+      ],
+    );
+
+    return SkeletonPulse(
+      child: Column(children: [card(), const SizedBox(height: 22), card()]),
     );
   }
 }
