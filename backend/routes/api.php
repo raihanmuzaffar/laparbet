@@ -161,6 +161,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                         Route::patch('/{order}/reject', 'reject')->name('reject');
                         Route::patch('/{order}/preparing', 'preparing')->name('preparing');
                         Route::patch('/{order}/ready', 'ready')->name('ready');
+                        Route::patch('/{order}/pickup-complete', 'pickupComplete')->name('pickup-complete');
                     });
 
                 Route::prefix('/{restaurant}/menu-items')

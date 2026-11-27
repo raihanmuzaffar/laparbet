@@ -208,6 +208,73 @@ class RestaurantOrderTest extends TestCase
             ->assertStatus(409);
     }
 
+    public function test_restaurant_owner_can_complete_ready_pickup_order(): void
+    {
+        $owner = $this->createRestaurantOwner();
+        $restaurant = $this->createRestaurant($owner);
+        $order = $this->createOrder(
+            User::factory()->create(),
+            $restaurant,
+            'ready_for_pickup'
+        );
+
+        $this->actingAs($owner, 'sanctum')
+            ->patchJson("/api/v1/restaurants/{$restaurant->id}/orders/{$order->id}/pickup-complete")
+            ->assertOk()
+            ->assertJsonPath('data.order.status', 'delivered');
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'status' => 'delivered',
+        ]);
+
+        $this->assertNotNull($order->fresh()->completed_at);
+    }
+
+    public function test_restaurant_cannot_complete_non_pickup_order(): void
+    {
+        $owner = $this->createRestaurantOwner();
+        $restaurant = $this->createRestaurant($owner);
+        $order = $this->createOrder(
+            User::factory()->create(),
+            $restaurant,
+            'ready_for_pickup'
+        );
+
+        $order->update([
+            'delivery_method' => 'restaurant_delivery',
+        ]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->patchJson("/api/v1/restaurants/{$restaurant->id}/orders/{$order->id}/pickup-complete")
+            ->assertStatus(409);
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'status' => 'ready_for_pickup',
+        ]);
+    }
+
+    public function test_restaurant_cannot_complete_pickup_before_ready(): void
+    {
+        $owner = $this->createRestaurantOwner();
+        $restaurant = $this->createRestaurant($owner);
+        $order = $this->createOrder(
+            User::factory()->create(),
+            $restaurant,
+            'preparing'
+        );
+
+        $this->actingAs($owner, 'sanctum')
+            ->patchJson("/api/v1/restaurants/{$restaurant->id}/orders/{$order->id}/pickup-complete")
+            ->assertStatus(409);
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'status' => 'preparing',
+        ]);
+    }
+
     public function test_customer_cannot_manage_restaurant_orders(): void
     {
         $customer = User::factory()->create();

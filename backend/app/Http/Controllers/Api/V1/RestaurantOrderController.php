@@ -111,6 +111,52 @@ class RestaurantOrderController extends Controller
         );
     }
 
+    public function pickupComplete(
+        Request $request,
+        Restaurant $restaurant,
+        Order $order
+    ): JsonResponse {
+        $restaurant = $this->ownedActiveRestaurant($request, $restaurant);
+
+        $updatedOrder = DB::transaction(function () use (
+            $restaurant,
+            $order
+        ): Order {
+            $lockedOrder = $restaurant->orders()
+                ->lockForUpdate()
+                ->findOrFail($order->id);
+
+            abort_unless(
+                $lockedOrder->delivery_method === 'pickup',
+                409,
+                'Aksi ini hanya berlaku untuk pesanan pickup.'
+            );
+
+            abort_unless(
+                $lockedOrder->status === 'ready_for_pickup',
+                409,
+                'Pesanan harus berstatus ready_for_pickup untuk diselesaikan.'
+            );
+
+            $lockedOrder->update([
+                'status' => 'delivered',
+                'completed_at' => now(),
+            ]);
+
+            return $lockedOrder->fresh()->load([
+                'user:id,name',
+                'items',
+            ]);
+        }, 3);
+
+        return response()->json([
+            'message' => 'Pesanan pickup berhasil diselesaikan.',
+            'data' => [
+                'order' => $updatedOrder,
+            ],
+        ]);
+    }
+
     private function ownedActiveRestaurant(
         Request $request,
         Restaurant $restaurant
