@@ -479,6 +479,133 @@ class PaymentInitializationTest extends TestCase
         ]);
     }
 
+    public function test_settlement_during_initialize_preserves_concurrent_refund(): void
+    {
+        $customer = User::factory()->create();
+        $payment = $this->createPayment($customer, 'midtrans', 'pending');
+
+        $attempt = $payment->attempts()->create([
+            'attempt_number' => 1,
+            'provider' => 'midtrans',
+            'provider_order_id' => $payment->payment_number.'-A1',
+            'status' => 'pending',
+            'expires_at' => now()->subMinute(),
+        ]);
+
+        $refundedAt = now()->subMinute();
+
+        $midtrans = Mockery::mock(MidtransService::class);
+        $midtrans->shouldReceive('getTransactionStatus')
+            ->once()
+            ->with($attempt->provider_order_id)
+            ->andReturnUsing(function () use ($payment, $refundedAt) {
+                Payment::query()
+                    ->findOrFail($payment->id)
+                    ->update([
+                        'status' => 'refunded',
+                        'refunded_at' => $refundedAt,
+                        'metadata' => [
+                            'checkout_source' => 'mobile',
+                        ],
+                    ]);
+
+                return (object) [
+                    'transaction_status' => 'settlement',
+                    'transaction_id' => 'MIDTRANS-INITIALIZE-AFTER-REFUND',
+                    'status_code' => '200',
+                ];
+            });
+
+        $this->instance(MidtransService::class, $midtrans);
+
+        $this->actingAs($customer, 'sanctum')
+            ->postJson("/api/v1/payments/{$payment->id}/initialize")
+            ->assertStatus(409)
+            ->assertJsonPath('data.payment_status', 'refunded')
+            ->assertJsonPath('data.attempt_status', 'paid')
+            ->assertJsonPath('data.gateway_status', 'settlement')
+            ->assertJsonPath('data.reconciliation_required', true);
+
+        $freshPayment = $payment->fresh();
+
+        $this->assertSame('refunded', $freshPayment->status);
+        $this->assertTrue($refundedAt->getTimestamp() === $freshPayment->refunded_at->getTimestamp());
+        $this->assertSame('mobile', $freshPayment->metadata['checkout_source']);
+        $this->assertTrue(
+            $freshPayment->metadata['reconciliation']['late_settlement_after_refund_detected']
+        );
+
+        $this->assertContains(
+            'MIDTRANS-INITIALIZE-AFTER-REFUND',
+            $freshPayment->metadata['reconciliation']['late_settlement_after_refund_transaction_ids']
+        );
+
+        $this->assertSame('paid', $attempt->fresh()->status);
+        $this->assertDatabaseCount('payment_attempts', 1);
+    }
+
+    public function test_settlement_during_status_check_preserves_concurrent_refund(): void
+    {
+        $customer = User::factory()->create();
+        $payment = $this->createPayment($customer, 'midtrans', 'pending');
+
+        $attempt = $payment->attempts()->create([
+            'attempt_number' => 1,
+            'provider' => 'midtrans',
+            'provider_order_id' => $payment->payment_number.'-A1',
+            'status' => 'pending',
+        ]);
+
+        $refundedAt = now()->subMinute();
+
+        $midtrans = Mockery::mock(MidtransService::class);
+        $midtrans->shouldReceive('getTransactionStatus')
+            ->once()
+            ->with($attempt->provider_order_id)
+            ->andReturnUsing(function () use ($payment, $refundedAt) {
+                Payment::query()
+                    ->findOrFail($payment->id)
+                    ->update([
+                        'status' => 'refunded',
+                        'refunded_at' => $refundedAt,
+                        'metadata' => [
+                            'checkout_source' => 'mobile',
+                        ],
+                    ]);
+
+                return (object) [
+                    'transaction_status' => 'settlement',
+                    'transaction_id' => 'MIDTRANS-STATUS-AFTER-REFUND',
+                    'status_code' => '200',
+                ];
+            });
+
+        $this->instance(MidtransService::class, $midtrans);
+
+        $this->actingAs($customer, 'sanctum')
+            ->getJson("/api/v1/payments/{$payment->id}/status")
+            ->assertOk()
+            ->assertJsonPath('data.payment_status', 'refunded')
+            ->assertJsonPath('data.attempt_status', 'paid')
+            ->assertJsonPath('data.gateway_status', 'settlement');
+
+        $freshPayment = $payment->fresh();
+
+        $this->assertSame('refunded', $freshPayment->status);
+        $this->assertTrue($refundedAt->getTimestamp() === $freshPayment->refunded_at->getTimestamp());
+        $this->assertSame('mobile', $freshPayment->metadata['checkout_source']);
+        $this->assertTrue(
+            $freshPayment->metadata['reconciliation']['late_settlement_after_refund_detected']
+        );
+
+        $this->assertContains(
+            'MIDTRANS-STATUS-AFTER-REFUND',
+            $freshPayment->metadata['reconciliation']['late_settlement_after_refund_transaction_ids']
+        );
+
+        $this->assertSame('paid', $attempt->fresh()->status);
+    }
+
     public function test_late_expire_response_cannot_downgrade_paid_payment_during_initialize(): void
     {
         $customer = User::factory()->create();

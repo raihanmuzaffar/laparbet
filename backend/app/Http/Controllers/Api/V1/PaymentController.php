@@ -90,10 +90,6 @@ class PaymentController extends Controller
                         ->lockForUpdate()
                         ->firstOrFail();
 
-                    if ($lockedPayment->status === 'refunded') {
-                        return;
-                    }
-
                     $lockedAttempt = PaymentAttempt::query()
                         ->whereKey($lastAttempt->id)
                         ->where('payment_id', $lockedPayment->id)
@@ -103,6 +99,8 @@ class PaymentController extends Controller
                     $lockedAttempt->update([
                         'status' => 'paid',
                         'paid_at' => now(),
+                        'failed_at' => null,
+                        'expired_at' => null,
                         'provider_transaction_id' => $gateway->transaction_id ?? $lockedAttempt->provider_transaction_id,
                         'gateway_response_code' => $gateway->status_code ?? null,
                         'gateway_response' => (array) $gateway,
@@ -110,18 +108,33 @@ class PaymentController extends Controller
 
                     $lockedPayment->flagDuplicateSettlement($lockedAttempt);
 
+                    if ($lockedPayment->status === 'refunded') {
+                        $lockedPayment->flagLateSettlementAfterRefund($lockedAttempt);
+
+                        return;
+                    }
+
                     $lockedPayment->update([
                         'status' => 'paid',
                         'paid_at' => now(),
+                        'failed_at' => null,
+                        'expired_at' => null,
+                        'cancelled_at' => null,
                     ]);
                 }, 3);
 
+                $currentPaymentStatus = $ownedPayment->fresh()->status;
+                $currentAttemptStatus = $lastAttempt->fresh()->status;
+
                 return response()->json([
-                    'message' => 'Pembayaran sudah berhasil. Attempt baru tidak diperlukan.',
+                    'message' => $currentPaymentStatus === 'refunded'
+                        ? 'Settlement diterima setelah refund. Pembayaran memerlukan rekonsiliasi manual.'
+                        : 'Pembayaran sudah berhasil. Attempt baru tidak diperlukan.',
                     'data' => [
-                        'payment_status' => 'paid',
-                        'attempt_status' => 'paid',
+                        'payment_status' => $currentPaymentStatus,
+                        'attempt_status' => $currentAttemptStatus,
                         'gateway_status' => $gatewayStatus,
+                        'reconciliation_required' => $currentPaymentStatus === 'refunded',
                     ],
                 ], 409);
             }
@@ -464,6 +477,13 @@ class PaymentController extends Controller
 
             if ($mapping['attempt'] === 'paid') {
                 $lockedPayment->flagDuplicateSettlement($lockedAttempt);
+
+                // Settlement setelah refund dicatat, tetapi tidak membatalkan refund.
+                if ($lockedPayment->status === 'refunded') {
+                    $lockedPayment->flagLateSettlementAfterRefund($lockedAttempt);
+
+                    return;
+                }
             }
 
             // Baris payment dikunci sebelum memeriksa attempt terbaru.

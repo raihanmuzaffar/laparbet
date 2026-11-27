@@ -208,6 +208,14 @@ class MidtransWebhookController extends Controller
 
             if ($isPaidNotification) {
                 $lockedPayment->flagDuplicateSettlement($lockedAttempt);
+
+                // Settlement setelah refund tetap dicatat pada attempt,
+                // tetapi payment harus tetap refunded untuk rekonsiliasi manual.
+                if ($lockedPayment->status === 'refunded') {
+                    $lockedPayment->flagLateSettlementAfterRefund($lockedAttempt);
+
+                    return;
+                }
             }
 
             $latestAttemptNumber = (int) $lockedPayment->attempts()

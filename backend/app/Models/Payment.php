@@ -107,6 +107,44 @@ class Payment extends Model
         return true;
     }
 
+    /**
+     * Catat settlement Midtrans yang diterima setelah payment direfund.
+     * Status payment tetap refunded dan penyelesaian dilakukan manual.
+     */
+    public function flagLateSettlementAfterRefund(PaymentAttempt $settledAttempt): void
+    {
+        $metadata = $this->metadata ?? [];
+        $reconciliation = is_array($metadata['reconciliation'] ?? null)
+            ? $metadata['reconciliation']
+            : [];
+
+        $attemptIds = array_values(array_unique(array_map(
+            'intval',
+            array_merge(
+                (array) ($reconciliation['late_settlement_after_refund_attempt_ids'] ?? []),
+                [$settledAttempt->id],
+            ),
+        )));
+
+        $transactionIds = array_values(array_unique(array_filter(
+            array_merge(
+                (array) ($reconciliation['late_settlement_after_refund_transaction_ids'] ?? []),
+                [$settledAttempt->provider_transaction_id],
+            ),
+            static fn ($value): bool => is_string($value) && $value !== '',
+        )));
+
+        $reconciliation['late_settlement_after_refund_detected'] = true;
+        $reconciliation['late_settlement_after_refund_detected_at'] ??= now()->toISOString();
+        $reconciliation['late_settlement_after_refund_attempt_ids'] = $attemptIds;
+        $reconciliation['late_settlement_after_refund_transaction_ids'] = $transactionIds;
+
+        $metadata['reconciliation'] = $reconciliation;
+
+        $this->metadata = $metadata;
+        $this->save();
+    }
+
     protected function casts(): array
     {
         return [

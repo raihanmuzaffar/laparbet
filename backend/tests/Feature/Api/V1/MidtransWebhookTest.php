@@ -397,6 +397,60 @@ class MidtransWebhookTest extends TestCase
         $this->assertSame('paid', $secondAttempt->fresh()->status);
     }
 
+    public function test_late_settlement_after_refund_preserves_refund_and_flags_reconciliation(): void
+    {
+        [$payment, $attempt] = $this->createPayment();
+
+        $refundedAt = now()->subMinute();
+
+        $payment->update([
+            'status' => 'refunded',
+            'refunded_at' => $refundedAt,
+            'metadata' => [
+                'checkout_source' => 'mobile',
+            ],
+        ]);
+
+        $this->postJson(
+            '/api/v1/webhooks/midtrans',
+            $this->notification($attempt, 'settlement', '25000.00', [
+                'transaction_id' => 'MIDTRANS-LATE-AFTER-REFUND',
+            ])
+        )->assertOk();
+
+        $freshPayment = $payment->fresh();
+        $freshAttempt = $attempt->fresh();
+
+        $this->assertSame('refunded', $freshPayment->status);
+        $this->assertNotNull($freshPayment->refunded_at);
+        $this->assertTrue(
+            $refundedAt->getTimestamp() === $freshPayment->refunded_at->getTimestamp()
+        );
+
+        $this->assertSame('mobile', $freshPayment->metadata['checkout_source']);
+
+        $reconciliation = $freshPayment->metadata['reconciliation'];
+
+        $this->assertTrue($reconciliation['late_settlement_after_refund_detected']);
+        $this->assertNotEmpty($reconciliation['late_settlement_after_refund_detected_at']);
+
+        $this->assertContains(
+            $attempt->id,
+            $reconciliation['late_settlement_after_refund_attempt_ids']
+        );
+
+        $this->assertContains(
+            'MIDTRANS-LATE-AFTER-REFUND',
+            $reconciliation['late_settlement_after_refund_transaction_ids']
+        );
+
+        $this->assertSame('paid', $freshAttempt->status);
+        $this->assertSame(
+            'MIDTRANS-LATE-AFTER-REFUND',
+            $freshAttempt->provider_transaction_id
+        );
+    }
+
     public function test_unknown_attempt_is_not_processed(): void
     {
         $payload = [
