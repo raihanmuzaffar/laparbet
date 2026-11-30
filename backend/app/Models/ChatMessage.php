@@ -13,6 +13,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'body',
     'attachment_path',
     'metadata',
+    'client_message_id',
+    'delivered_at',
+    'read_at',
 ])]
 class ChatMessage extends Model
 {
@@ -36,6 +39,8 @@ class ChatMessage extends Model
     {
         return [
             'metadata' => 'array',
+            'delivered_at' => 'datetime',
+            'read_at' => 'datetime',
         ];
     }
 }

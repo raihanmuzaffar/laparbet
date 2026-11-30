@@ -11,12 +11,14 @@ class HomeHeader extends StatelessWidget {
     required this.cartCount,
     required this.onSearch,
     required this.onCart,
+    required this.onChat,
   });
 
   final String name;
   final int cartCount;
   final VoidCallback onSearch;
   final VoidCallback onCart;
+  final VoidCallback onChat;
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +66,8 @@ class HomeHeader extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 12),
+                    _ChatButton(onTap: onChat),
+                    const SizedBox(width: 6),
                     _CartButton(count: cartCount, onTap: onCart),
                   ],
                 ),
@@ -76,6 +80,18 @@ class HomeHeader extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ChatButton extends StatelessWidget {
+  const _ChatButton({required this.onTap});
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => IconButton.filledTonal(
+    onPressed: onTap,
+    tooltip: 'Percakapan',
+    style: IconButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: .16), foregroundColor: Colors.white),
+    icon: const Icon(Icons.forum_outlined),
+  );
 }
 
 class _CartButton extends StatelessWidget {

@@ -25,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'discount',
     'total',
     'notes',
+    'rejection_reason',
     'confirmed_at',
     'completed_at',
     'cancelled_at',
@@ -62,6 +63,11 @@ class Order extends Model
     public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class);
+    }
+
+    public function modificationRequests(): HasMany
+    {
+        return $this->hasMany(OrderModificationRequest::class);
     }
 
     public function payments(): BelongsToMany

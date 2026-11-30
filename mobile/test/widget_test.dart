@@ -12,8 +12,8 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 2));
 
-    expect(find.text('PENJUAL'), findsOneWidget);
-    expect(find.text('PELANGGAN'), findsOneWidget);
+    expect(find.text('Penjual'), findsOneWidget);
+    expect(find.text('Pelanggan'), findsOneWidget);
   });
 
   testWidgets('Login form validates empty fields', (tester) async {

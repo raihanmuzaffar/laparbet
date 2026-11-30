@@ -28,12 +28,12 @@ class CourierAssignmentController extends Controller
                 'order.items',
                 'assignedByUser:id,name,email',
             ])
-            ->where('status', 'offered')
+            ->whereIn('status', self::ACTIVE_STATUSES)
             ->latest()
             ->paginate(15);
 
         return response()->json([
-            'message' => 'Daftar tawaran pengantaran.',
+            'message' => 'Daftar tugas pengantaran.',
             'data' => $assignments,
         ]);
     }

@@ -83,9 +83,7 @@ class _CartScreenState extends State<CartScreen> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: cream,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text(
           'Hapus item?',
           style: TextStyle(fontWeight: FontWeight.w800, color: ink),
@@ -129,10 +127,8 @@ class _CartScreenState extends State<CartScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (context) => _NotesSheet(
-        name: line.name,
-        initial: line.notes ?? '',
-      ),
+      builder: (context) =>
+          _NotesSheet(name: line.name, initial: line.notes ?? ''),
     );
     if (saved == null) return;
 
@@ -148,9 +144,8 @@ class _CartScreenState extends State<CartScreen> {
   }
 
   Future<void> _checkout() async {
-    final changed = await Navigator.of(context).push<bool>(
-      customerRoute(CheckoutScreen(carts: _carts)),
-    );
+    final changed = await Navigator.of(context)
+        .push<bool>(customerRoute(CheckoutScreen(carts: _carts)));
     if (changed == true) _load();
   }
 
@@ -275,11 +270,7 @@ class _CartScreenState extends State<CartScreen> {
             padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
             child: Row(
               children: [
-                const Icon(
-                  Icons.storefront_rounded,
-                  size: 17,
-                  color: burgundy,
-                ),
+                const Icon(Icons.storefront_rounded, size: 17, color: burgundy),
                 const SizedBox(width: 7),
                 Expanded(
                   child: Text(
@@ -358,6 +349,19 @@ class _CartScreenState extends State<CartScreen> {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
+                    if (line.customizationSnapshot.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        line.customizationSnapshot
+                            .expand(
+                              (group) => (group['options'] as List? ?? const [])
+                                  .whereType<Map>()
+                                  .map((option) => option['name'].toString()),
+                            )
+                            .join(', '),
+                        style: const TextStyle(color: muted, fontSize: 10.5),
+                      ),
+                    ],
                     if (line.notes != null &&
                         line.notes!.trim().isNotEmpty) ...[
                       const SizedBox(height: 3),
@@ -505,10 +509,7 @@ class _NotesSheetState extends State<_NotesSheet> {
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            widget.name,
-            style: const TextStyle(color: muted, fontSize: 12),
-          ),
+          Text(widget.name, style: const TextStyle(color: muted, fontSize: 12)),
           const SizedBox(height: 12),
           TextField(
             controller: _controller,

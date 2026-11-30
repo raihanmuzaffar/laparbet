@@ -11,9 +11,12 @@ import '../../../services/api_client.dart';
 import '../../../services/cart_badge_store.dart';
 import '../../home/models/catalog_models.dart';
 import '../../payment/models/payment_models.dart';
+import '../../payment/screens/payment_screen.dart';
 import '../../restaurants/screens/restaurant_detail_screen.dart';
 import '../models/order_models.dart';
 import 'order_status_screen.dart';
+import 'courier_tracking_screen.dart';
+import '../../chat/chat_screen.dart';
 
 class OrderDetailScreen extends StatefulWidget {
   const OrderDetailScreen({super.key, required this.orderId});
@@ -30,6 +33,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   bool _loading = true;
   bool _reordering = false;
   String? _error;
+  List<Map<String, dynamic>> _modifications = const [];
+  final Set<int> _responding = {};
+  final Set<int> _payingModification = {};
 
   @override
   void initState() {
@@ -44,6 +50,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     });
     try {
       final orderRow = await ApiClient.instance.order(widget.orderId);
+      final modificationRows = await ApiClient.instance.orderModifications(
+        widget.orderId,
+      );
       var paymentRows = <Map<String, dynamic>>[];
       try {
         paymentRows = await ApiClient.instance.payments();
@@ -63,6 +72,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       setState(() {
         _order = order;
         _payment = payment;
+        _modifications = modificationRows;
         _loading = false;
       });
     } on ApiException catch (error) {
@@ -121,9 +131,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     try {
       final row = await ApiClient.instance.restaurant(order.restaurantId);
       if (!mounted) return;
-      Navigator.of(context).push(
-        customerRoute(RestaurantDetailScreen(stall: Stall.fromJson(row))),
-      );
+      Navigator.of(
+        context,
+      ).push(customerRoute(RestaurantDetailScreen(stall: Stall.fromJson(row))));
     } on ApiException catch (error) {
       if (mounted) showAppNotice(context, error.message);
     }
@@ -140,95 +150,296 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               child: SkeletonPulse(child: SkeletonBox(height: 260, radius: 22)),
             )
           : _error != null
-              ? Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: EmptyPanel(
-                    icon: Icons.wifi_off_rounded,
-                    title: 'Pesanan gagal dimuat',
-                    body: _error!,
-                    actionLabel: 'Coba lagi',
-                    onAction: _load,
+          ? Padding(
+              padding: const EdgeInsets.all(20),
+              child: EmptyPanel(
+                icon: Icons.wifi_off_rounded,
+                title: 'Pesanan gagal dimuat',
+                body: _error!,
+                actionLabel: 'Coba lagi',
+                onAction: _load,
+              ),
+            )
+          : RefreshIndicator(
+              color: burgundy,
+              onRefresh: _load,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 30),
+                children: [
+                  _header(_order!),
+                  const SizedBox(height: 14),
+                  _itemsCard(_order!),
+                  const SizedBox(height: 14),
+                  _totalsCard(_order!),
+                  const SizedBox(height: 14),
+                  _deliveryCard(_order!),
+                  const SizedBox(height: 14),
+                  _paymentCard(_order!),
+                  if (_modifications.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    _modificationsCard(),
+                  ],
+                  const SizedBox(height: 18),
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ChatScreen(
+                          orderId: _order!.id,
+                          orderLabel: _order!.number,
+                        ),
+                      ),
+                    ),
+                    icon: const Icon(Icons.forum_outlined),
+                    label: const Text('Chat terkait pesanan'),
                   ),
-                )
-              : RefreshIndicator(
-                  color: burgundy,
-                  onRefresh: _load,
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 30),
+                  const SizedBox(height: 10),
+                  Row(
                     children: [
-                      _header(_order!),
-                      const SizedBox(height: 14),
-                      _itemsCard(_order!),
-                      const SizedBox(height: 14),
-                      _totalsCard(_order!),
-                      const SizedBox(height: 14),
-                      _deliveryCard(_order!),
-                      const SizedBox(height: 14),
-                      _paymentCard(_order!),
-                      const SizedBox(height: 18),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: _openRestaurant,
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: burgundy,
-                                side: const BorderSide(color: burgundy),
-                                minimumSize: const Size.fromHeight(48),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                              ),
-                              icon: const Icon(
-                                Icons.storefront_outlined,
-                                size: 18,
-                              ),
-                              label: const Text(
-                                'Buka warung',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
+                      if (_order!.deliveryMethod == 'platform_courier' &&
+                          _order!.isActive)
+                        IconButton.filledTonal(
+                          onPressed: () => Navigator.of(context).push(
+                            customerRoute(
+                              CourierTrackingScreen(orderId: _order!.id),
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: AppButton(
-                              label: _order!.isActive
-                                  ? 'Lihat status'
-                                  : 'Pesan lagi',
-                              loading: _reordering,
-                              onPressed: _order!.isActive
-                                  ? () => Navigator.of(context).push(
-                                        customerRoute(
-                                          OrderStatusScreen(
-                                            initialOrders: [_order!],
-                                            payment: _payment == null
-                                                ? null
-                                                : {
-                                                    'id': _payment!.id,
-                                                    'payment_method':
-                                                        _payment!.method,
-                                                    'status': _payment!.status,
-                                                    'amount': _payment!.amount,
-                                                  },
-                                          ),
-                                        ),
-                                      )
-                                  : _reorder,
-                              icon: _order!.isActive
-                                  ? Icons.local_shipping_outlined
-                                  : Icons.replay_rounded,
+                          icon: const Icon(Icons.map_outlined),
+                          tooltip: 'Lacak kurir',
+                        ),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _openRestaurant,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: burgundy,
+                            side: const BorderSide(color: burgundy),
+                            minimumSize: const Size.fromHeight(48),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
                             ),
                           ),
-                        ],
+                          icon: const Icon(Icons.storefront_outlined, size: 18),
+                          label: const Text(
+                            'Buka warung',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: AppButton(
+                          label: _order!.isActive
+                              ? 'Lihat status'
+                              : 'Pesan lagi',
+                          loading: _reordering,
+                          onPressed: _order!.isActive
+                              ? () => Navigator.of(context).push(
+                                  customerRoute(
+                                    OrderStatusScreen(
+                                      initialOrders: [_order!],
+                                      payment: _payment == null
+                                          ? null
+                                          : {
+                                              'id': _payment!.id,
+                                              'payment_method':
+                                                  _payment!.method,
+                                              'status': _payment!.status,
+                                              'amount': _payment!.amount,
+                                            },
+                                    ),
+                                  ),
+                                )
+                              : _reorder,
+                          icon: _order!.isActive
+                              ? Icons.local_shipping_outlined
+                              : Icons.replay_rounded,
+                        ),
                       ),
                     ],
                   ),
-                ),
+                ],
+              ),
+            ),
     );
+  }
+
+  Widget _modificationsCard() => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: const Color(0xFFF2E6E2)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Perubahan pesanan',
+          style: TextStyle(
+            color: ink,
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+          ),
+        ),
+        for (final change in _modifications) ...[
+          const Divider(height: 20),
+          Text(
+            'Alasan: ${change['reason'] ?? '-'}',
+            style: const TextStyle(color: ink, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 5),
+          ..._modificationLines('Sebelum', change['snapshot_before']),
+          ..._modificationLines('Usulan', change['snapshot_after']),
+          Text(
+            'Total ${formatRupiah(toInt(change['price_before']))} → ${formatRupiah(toInt(change['price_after']))} (${toInt(change['price_delta']) >= 0 ? '+' : ''}${formatRupiah(toInt(change['price_delta']))})',
+            style: const TextStyle(color: muted, fontSize: 12),
+          ),
+          Text(
+            'Status: ${change['status']}${change['financial_status'] == 'not_required' ? '' : ' · ${change['financial_status']}'}',
+            style: const TextStyle(color: muted, fontSize: 12),
+          ),
+          if (change['status'] == 'awaiting_additional_payment') ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _payingModification.contains(toInt(change['id']))
+                    ? null
+                    : () => _payModification(change),
+                icon: const Icon(Icons.lock_outline_rounded, size: 17),
+                label: Text(
+                  'Bayar tambahan ${formatRupiah(toInt(change['price_delta']))}',
+                ),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text(
+                'Perubahan baru diterapkan setelah webhook Midtrans terverifikasi.',
+                style: TextStyle(color: muted, fontSize: 11),
+              ),
+            ),
+          ],
+          if (change['status'] == 'awaiting_refund')
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                'Refund sedang menunggu verifikasi admin. Item dan total belum berubah.',
+                style: TextStyle(color: muted, fontSize: 11),
+              ),
+            ),
+          if (change['status'] == 'pending') ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _responding.contains(toInt(change['id']))
+                        ? null
+                        : () => _respond(change, false),
+                    child: const Text('Tolak'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _responding.contains(toInt(change['id']))
+                        ? null
+                        : () => _respond(change, true),
+                    child: const Text('Setujui'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ],
+    ),
+  );
+
+  List<Widget> _modificationLines(String label, Object? snapshot) {
+    if (snapshot is! List) return const [];
+    final names = snapshot.whereType<Map>().map((item) {
+      final quantity = toInt(item['quantity']);
+      final title = item['menu_name']?.toString() ?? 'Menu';
+      final selected = <String>[];
+      final customizations = item['customization_snapshot'];
+      if (customizations is List) {
+        for (final group in customizations.whereType<Map>()) {
+          final options = group['options'];
+          if (options is List) {
+            selected.addAll(
+              options.whereType<Map>().map(
+                (option) => option['name'].toString(),
+              ),
+            );
+          }
+        }
+      }
+      return '$title · $quantity×${selected.isEmpty ? '' : ' · ${selected.join(', ')}'}';
+    }).toList();
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text(
+          '$label: ${names.isEmpty ? 'Tidak ada item' : names.join('  |  ')}',
+          style: const TextStyle(color: muted, fontSize: 11),
+        ),
+      ),
+    ];
+  }
+
+  Future<void> _respond(Map<String, dynamic> change, bool approve) async {
+    final id = toInt(change['id']);
+    if (id <= 0 || !_responding.add(id)) return;
+    setState(() {});
+    try {
+      await ApiClient.instance.respondOrderModification(
+        widget.orderId,
+        id,
+        approve: approve,
+      );
+      if (mounted) await _load();
+    } on ApiException catch (e) {
+      if (mounted) showAppNotice(context, e.message);
+    } finally {
+      _responding.remove(id);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _payModification(Map<String, dynamic> change) async {
+    final id = toInt(change['id']);
+    final payment = change['additional_payment'];
+    final paymentRow = payment is Map ? payment['payment'] : null;
+    final paymentId = paymentRow is Map ? toInt(paymentRow['id']) : 0;
+    if (id <= 0 || paymentId <= 0 || !_payingModification.add(id)) return;
+    setState(() {});
+    try {
+      final initialized = await ApiClient.instance.initializePayment(paymentId);
+      final attempt = initialized['attempt'];
+      final redirectUrl = attempt is Map
+          ? attempt['redirect_url']?.toString()
+          : null;
+      if (redirectUrl == null || Uri.tryParse(redirectUrl)?.scheme != 'https') {
+        throw const ApiException('Tautan pembayaran tambahan belum tersedia.');
+      }
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => MidtransPaymentPage(url: redirectUrl),
+        ),
+      );
+      if (mounted) await _load();
+    } on ApiException catch (e) {
+      if (mounted) showAppNotice(context, e.message);
+    } finally {
+      _payingModification.remove(id);
+      if (mounted) setState(() {});
+    }
   }
 
   Widget _header(OrderRecord order) {
@@ -435,11 +646,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             const SizedBox(height: 6),
             Text(
               order.address ?? '-',
-              style: const TextStyle(
-                color: ink,
-                fontSize: 11.5,
-                height: 1.45,
-              ),
+              style: const TextStyle(color: ink, fontSize: 11.5, height: 1.45),
             ),
           ],
           if (order.notes != null && order.notes!.trim().isNotEmpty) ...[
@@ -502,10 +709,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             ),
           ),
           if (payment != null)
-            StatusPill(
-              label: payment.statusLabel,
-              color: statusColor(status),
-            ),
+            StatusPill(label: payment.statusLabel, color: statusColor(status)),
         ],
       ),
     );

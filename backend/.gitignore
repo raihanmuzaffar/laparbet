@@ -24,6 +24,12 @@
 /storage/*.key
 /storage/pail
 /vendor
+*.bak*
+*.backup*
+TestMinimal.php
+test_basic.php
+test_simple.php
+storage/backups/
 _ide_helper.php
 Homestead.json
 Homestead.yaml

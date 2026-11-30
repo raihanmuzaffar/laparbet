@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/constants/app_colors.dart';
 import '../features/auth/auth_gate.dart';
+import 'navigation.dart';
 
 class LaparbetApp extends StatelessWidget {
   const LaparbetApp({super.key});
@@ -9,6 +10,7 @@ class LaparbetApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: laparbetNavigatorKey,
       title: 'LAPARBET',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(

@@ -41,6 +41,9 @@ class ChatMessageSent implements ShouldBroadcast
                 'type' => $this->message->type,
                 'body' => $this->message->body,
                 'created_at' => $this->message->created_at?->toISOString(),
+                'client_message_id' => $this->message->client_message_id,
+                'delivered_at' => $this->message->delivered_at?->toISOString(),
+                'read_at' => $this->message->read_at?->toISOString(),
             ],
         ];
     }

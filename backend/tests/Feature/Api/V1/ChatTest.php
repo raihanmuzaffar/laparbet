@@ -3,13 +3,16 @@
 namespace Tests\Feature\Api\V1;
 
 use App\Events\ChatMessageSent;
+use App\Events\ChatTyping;
 use App\Models\Order;
 use App\Models\Restaurant;
+use App\Models\DeliveryAssignment;
 use App\Models\User;
 use App\Services\ChatRoomService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class ChatTest extends TestCase
@@ -73,6 +76,20 @@ class ChatTest extends TestCase
             );
     }
 
+    public function test_conversation_list_contains_only_rooms_for_active_participants(): void
+    {
+        $data = $this->createOrder();
+        $other = $this->createOrder();
+        $data['room']->messages()->create(['sender_id' => $data['restaurant']->user_id, 'type' => 'text', 'body' => 'Preview terbaru']);
+        $this->actingAs($data['customer'], 'sanctum')->getJson('/api/v1/chat/conversations')
+            ->assertOk()->assertJsonPath('data.data.0.order_id', $data['order']->id)
+            ->assertJsonPath('data.data.0.last_message.body', 'Preview terbaru')
+            ->assertJsonPath('data.data.0.unread_count', 1);
+        $this->actingAs($other['customer'], 'sanctum')->getJson('/api/v1/chat/conversations')
+            ->assertOk()->assertJsonPath('data.data.0.order_id', $other['order']->id)
+            ->assertJsonMissing(['order_id' => $data['order']->id]);
+    }
+
     public function test_chat_participant_can_send_message(): void
     {
         $data = $this->createOrder();
@@ -96,6 +113,38 @@ class ChatTest extends TestCase
             'type' => 'text',
             'body' => 'Halo, saya ingin menanyakan pesanan.',
         ]);
+    }
+
+    public function test_client_message_id_retry_returns_the_same_message_without_duplicating_notification(): void
+    {
+        $data = $this->createOrder();
+        Queue::fake();
+        $notificationsBefore = $data['restaurant']->user->notifications()->count();
+        $clientId = (string) Str::uuid();
+        $payload = ['body' => 'Pesan idempoten', 'client_message_id' => $clientId];
+
+        $first = $this->actingAs($data['customer'], 'sanctum')->postJson("/api/v1/orders/{$data['order']->id}/chat/messages", $payload)
+            ->assertCreated()->json('data.message.id');
+        $this->postJson("/api/v1/orders/{$data['order']->id}/chat/messages", $payload)
+            ->assertOk()->assertJsonPath('data.message.id', $first);
+        $this->postJson("/api/v1/orders/{$data['order']->id}/chat/messages", ['body' => 'Isi lain', 'client_message_id' => $clientId])->assertStatus(409);
+
+        $this->assertDatabaseCount('chat_messages', 1);
+        $this->assertSame($notificationsBefore + 1, $data['restaurant']->user->notifications()->count());
+    }
+
+    public function test_participant_can_mark_messages_delivered_and_read_and_emit_typing(): void
+    {
+        $data = $this->createOrder();
+        Queue::fake();
+        $message = $data['room']->messages()->create(['sender_id' => $data['restaurant']->user_id, 'type' => 'text', 'body' => 'Siap']);
+
+        $this->actingAs($data['customer'], 'sanctum')->postJson("/api/v1/orders/{$data['order']->id}/chat/delivered")->assertOk();
+        $this->postJson("/api/v1/orders/{$data['order']->id}/chat/read")->assertOk();
+        $this->postJson("/api/v1/orders/{$data['order']->id}/chat/typing", ['typing' => true])->assertOk();
+        $this->assertNotNull($message->fresh()->delivered_at);
+        $this->assertNotNull($message->fresh()->read_at);
+        Queue::assertPushed(\Illuminate\Broadcasting\BroadcastEvent::class, fn ($event) => $event->event instanceof ChatTyping);
     }
 
     public function test_non_participant_cannot_read_or_send_chat_messages(): void
@@ -187,6 +236,11 @@ class ChatTest extends TestCase
         Config::set('broadcasting.connections.reverb.key', 'laparbet-test-key');
         Config::set('broadcasting.connections.reverb.secret', 'laparbet-test-secret');
         Config::set('broadcasting.connections.reverb.app_id', 'laparbet-test-app');
+
+        // The test suite disables broadcasting globally. Laravel has already
+        // loaded channels.php against its null driver before this test switches
+        // to Reverb, so register the same authorization callbacks on Reverb.
+        require base_path('routes/channels.php');
     }
 
     public function test_active_chat_participant_can_authenticate_private_order_channel(): void
@@ -233,6 +287,68 @@ class ChatTest extends TestCase
             ->postJson('/broadcasting/auth', [
                 'socket_id' => '1234.5678',
                 'channel_name' => 'private-orders.'.$data['order']->id,
+            ])
+            ->assertForbidden();
+    }
+
+    public function test_restaurant_participant_can_authenticate_private_order_channel(): void
+    {
+        $data = $this->createOrder();
+        $this->configureBroadcastAuthForTest();
+
+        $this->actingAs($data['restaurant']->user, 'sanctum')
+            ->postJson('/broadcasting/auth', [
+                'socket_id' => '1234.5678',
+                'channel_name' => 'private-orders.'.$data['order']->id,
+            ])
+            ->assertOk()
+            ->assertJsonStructure(['auth']);
+    }
+
+    public function test_assigned_courier_chat_participant_can_authenticate_private_order_channel(): void
+    {
+        $data = $this->createOrder();
+        $courier = User::factory()->courier()->create();
+        DeliveryAssignment::create([
+            'order_id' => $data['order']->id,
+            'courier_id' => $courier->id,
+            'status' => 'accepted',
+            'assigned_at' => now(),
+            'accepted_at' => now(),
+        ]);
+        app(ChatRoomService::class)->addParticipant($data['room'], $courier, 'courier');
+        $this->configureBroadcastAuthForTest();
+
+        $this->actingAs($courier, 'sanctum')
+            ->postJson('/broadcasting/auth', [
+                'socket_id' => '1234.5678',
+                'channel_name' => 'private-orders.'.$data['order']->id,
+            ])
+            ->assertOk()
+            ->assertJsonStructure(['auth']);
+    }
+
+    public function test_guest_cannot_authenticate_private_order_channel(): void
+    {
+        $data = $this->createOrder();
+        $this->configureBroadcastAuthForTest();
+
+        $this->postJson('/broadcasting/auth', [
+            'socket_id' => '1234.5678',
+            'channel_name' => 'private-orders.'.$data['order']->id,
+        ])->assertUnauthorized();
+    }
+
+    public function test_active_participant_cannot_authenticate_another_orders_channel(): void
+    {
+        $data = $this->createOrder();
+        $other = $this->createOrder();
+        $this->configureBroadcastAuthForTest();
+
+        $this->actingAs($data['customer'], 'sanctum')
+            ->postJson('/broadcasting/auth', [
+                'socket_id' => '1234.5678',
+                'channel_name' => 'private-orders.'.$other['order']->id,
             ])
             ->assertForbidden();
     }

@@ -6,16 +6,18 @@ use App\Http\Controllers\Controller;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\MenuItem;
+use App\Services\MenuCustomizationPricing;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class CartController extends Controller
 {
-    private function cartData(Cart $cart): array
+    private function cartData(Cart $cart, ?MenuCustomizationPricing $pricing = null): array
     {
+        $pricing ??= app(MenuCustomizationPricing::class);
         $cart->load([
-            'restaurant:id,name,slug,is_open',
+            'restaurant:id,name,slug,is_open,latitude,longitude,address',
             'items.menuItem:id,restaurant_id,name,price,image_path,is_available',
             'items.menuItem.category:id,name,slug',
         ]);
@@ -25,9 +27,10 @@ class CartController extends Controller
         $items = $cart->items
             ->filter(fn (CartItem $item): bool => $item->menuItem !== null)
             ->values()
-            ->map(function (CartItem $item): array {
+            ->map(function (CartItem $item) use ($pricing): array {
                 $menu = $item->menuItem;
-                $unitPrice = (int) $menu->price;
+                $resolved = $pricing->resolve($menu, array_map('intval', $item->customizations ?? []), true);
+                $unitPrice = $resolved['unit_price'];
 
                 return [
                     'id' => $item->id,
@@ -38,6 +41,8 @@ class CartController extends Controller
                     'unit_price' => $unitPrice,
                     'quantity' => $item->quantity,
                     'notes' => $item->notes,
+                    'customization_option_ids' => $item->customizations ?? [],
+                    'customization_snapshot' => $resolved['snapshot'],
                     'subtotal' => $unitPrice * $item->quantity,
                 ];
             });
@@ -49,6 +54,9 @@ class CartController extends Controller
                 'name',
                 'slug',
                 'is_open',
+                'latitude',
+                'longitude',
+                'address',
             ]),
             'items' => $items,
             'total_items' => $items->sum('quantity'),
@@ -60,7 +68,7 @@ class CartController extends Controller
     {
         $carts = $request->user()
             ->carts()
-            ->with('restaurant:id,name,slug,is_open')
+            ->with('restaurant:id,name,slug,is_open,latitude,longitude,address')
             ->with('items.menuItem:id,restaurant_id,name,price,image_path,is_available')
             ->with('items.menuItem.category:id,name,slug')
             ->latest()
@@ -75,12 +83,14 @@ class CartController extends Controller
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, MenuCustomizationPricing $pricing): JsonResponse
     {
         $validated = $request->validate([
             'menu_item_id' => ['required', 'integer', 'exists:menu_items,id'],
             'quantity' => ['sometimes', 'integer', 'min:1', 'max:99'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'customization_option_ids' => ['sometimes', 'array', 'max:20'],
+            'customization_option_ids.*' => ['required', 'integer', 'distinct'],
         ]);
 
         $menuItem = MenuItem::query()
@@ -101,13 +111,24 @@ class CartController extends Controller
 
         $quantity = $validated['quantity'] ?? 1;
 
-        $cart = DB::transaction(function () use ($request, $menuItem, $validated, $quantity): Cart {
+        $optionIds = $validated['customization_option_ids'] ?? [];
+        $resolved = $pricing->resolve($menuItem, $optionIds);
+        $customizationHash = $resolved['hash'];
+
+        abort_unless(
+            $menuItem->hasStock($quantity),
+            409,
+            'Stok menu tidak mencukupi.'
+        );
+
+        $cart = DB::transaction(function () use ($request, $menuItem, $validated, $quantity, $optionIds, $customizationHash): Cart {
             $cart = $request->user()->carts()->firstOrCreate([
                 'restaurant_id' => $menuItem->restaurant_id,
             ]);
 
             $item = $cart->items()
                 ->where('menu_item_id', $menuItem->id)
+                ->where('customization_hash', $customizationHash)
                 ->lockForUpdate()
                 ->first();
 
@@ -116,6 +137,12 @@ class CartController extends Controller
                     $item->quantity + $quantity > 99,
                     422,
                     'Jumlah menu dalam keranjang maksimal 99.'
+                );
+
+                abort_unless(
+                    $menuItem->hasStock($item->quantity + $quantity),
+                    409,
+                    'Stok menu tidak mencukupi.'
                 );
 
                 $item->quantity += $quantity;
@@ -128,6 +155,8 @@ class CartController extends Controller
             } else {
                 $cart->items()->create([
                     'menu_item_id' => $menuItem->id,
+                    'customization_hash' => $customizationHash,
+                    'customizations' => $optionIds,
                     'quantity' => $quantity,
                     'notes' => $validated['notes'] ?? null,
                 ]);
@@ -158,6 +187,23 @@ class CartController extends Controller
             ->firstOrFail();
 
         $ownedItem = $cart->items()->findOrFail($cartItem->id);
+
+        if (array_key_exists('quantity', $validated)) {
+            $menu = $ownedItem->menuItem;
+
+            abort_unless(
+                $menu && $menu->is_available && $menu->category?->is_active,
+                409,
+                'Menu sedang tidak tersedia.'
+            );
+
+            abort_unless(
+                $menu->hasStock($validated['quantity']),
+                409,
+                'Stok menu tidak mencukupi.'
+            );
+        }
+
         $ownedItem->update($validated);
 
         return response()->json([

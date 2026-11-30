@@ -39,9 +39,8 @@ class _AddressListScreenState extends State<AddressListScreen> {
   }
 
   Future<void> _add() async {
-    final result = await Navigator.of(context).push<DeliveryAddress>(
-      customerRoute(const AddressFormScreen()),
-    );
+    final result = await Navigator.of(context)
+        .push<DeliveryAddress>(customerRoute(const AddressFormScreen()));
     if (result == null) return;
     await AddressStore.instance.upsert(result);
     await _load();
@@ -49,9 +48,9 @@ class _AddressListScreenState extends State<AddressListScreen> {
   }
 
   Future<void> _edit(DeliveryAddress address) async {
-    final result = await Navigator.of(context).push<DeliveryAddress>(
-      customerRoute(AddressFormScreen(initial: address)),
-    );
+    final result = await Navigator.of(
+      context,
+    ).push<DeliveryAddress>(customerRoute(AddressFormScreen(initial: address)));
     if (result == null) return;
     await AddressStore.instance.upsert(result);
     await _load();
@@ -62,9 +61,7 @@ class _AddressListScreenState extends State<AddressListScreen> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: cream,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text(
           'Hapus alamat?',
           style: TextStyle(fontWeight: FontWeight.w800, color: ink),
@@ -131,7 +128,8 @@ class _AddressListScreenState extends State<AddressListScreen> {
               EmptyPanel(
                 icon: Icons.location_on_outlined,
                 title: 'Belum ada alamat',
-                body: 'Tambahkan alamat pengantaran supaya pesanan bisa dikirim.',
+                body:
+                    'Tambahkan alamat pengantaran supaya pesanan bisa dikirim.',
                 actionLabel: 'Tambah alamat',
                 onAction: _add,
               )
@@ -247,10 +245,7 @@ class _AddressCard extends StatelessWidget {
                   ),
                   if (address.isPrimary) ...[
                     const SizedBox(width: 6),
-                    const StatusPill(
-                      label: 'Utama',
-                      color: authCustomerGreen,
-                    ),
+                    const StatusPill(label: 'Utama', color: authCustomerGreen),
                   ],
                   const Spacer(),
                   if (!selectMode)
@@ -306,11 +301,7 @@ class _AddressCard extends StatelessWidget {
                 address.oneLine,
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: ink,
-                  fontSize: 12,
-                  height: 1.45,
-                ),
+                style: const TextStyle(color: ink, fontSize: 12, height: 1.45),
               ),
               if (selectMode) ...[
                 const SizedBox(height: 10),

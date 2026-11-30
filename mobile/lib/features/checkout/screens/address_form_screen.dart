@@ -6,10 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/customer_ui.dart';
 import '../../address/models/address.dart';
+import '../../address/widgets/osm_route_map.dart';
 
 class AddressFormScreen extends StatefulWidget {
   const AddressFormScreen({super.key, this.initial});
@@ -47,6 +49,22 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
   double? _latitude;
   double? _longitude;
   bool _isLocating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _latitude = widget.initial?.latitude;
+    _longitude = widget.initial?.longitude;
+  }
+
+  Future<void> _chooseMapPoint(LatLng point) async {
+    setState(() {
+      _latitude = point.latitude;
+      _longitude = point.longitude;
+    });
+    final label = await _reverseViaNominatim(point.latitude, point.longitude);
+    if (mounted && label.isNotEmpty) _address.text = label;
+  }
 
   @override
   void dispose() {
@@ -125,19 +143,20 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
       );
       if (placemarks.isNotEmpty) {
         final place = placemarks.first;
-        final text = [
-          place.street,
-          place.subLocality,
-          place.locality,
-          place.subAdministrativeArea,
-          place.administrativeArea,
-          place.postalCode,
-        ]
-            .whereType<String>()
-            .map((part) => part.trim())
-            .where((part) => part.isNotEmpty)
-            .toSet()
-            .join(', ');
+        final text =
+            [
+                  place.street,
+                  place.subLocality,
+                  place.locality,
+                  place.subAdministrativeArea,
+                  place.administrativeArea,
+                  place.postalCode,
+                ]
+                .whereType<String>()
+                .map((part) => part.trim())
+                .where((part) => part.isNotEmpty)
+                .toSet()
+                .join(', ');
         if (text.isNotEmpty) return text;
       }
     } catch (e) {
@@ -153,6 +172,16 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
   }
 
   Future<String> _reverseViaNominatim(double lat, double lng) async {
+    final requestAt = DateTime.now();
+    final wait =
+        const Duration(seconds: 1) -
+        requestAt.difference(
+          _lastNominatimRequest ?? DateTime.fromMillisecondsSinceEpoch(0),
+        );
+    if (_lastNominatimRequest != null && wait > Duration.zero) {
+      await Future<void>.delayed(wait);
+    }
+    _lastNominatimRequest = DateTime.now();
     final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
       'format': 'jsonv2',
       'lat': '$lat',
@@ -167,6 +196,8 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     return (data['display_name'] ?? '').toString().trim();
   }
+
+  static DateTime? _lastNominatimRequest;
 
   Future<void> _useCurrentLocation() async {
     if (_isLocating) return;
@@ -191,11 +222,7 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
       );
     } on _LocationException catch (e) {
       if (!mounted) return;
-      _showMessage(
-        e.message,
-        actionLabel: e.actionLabel,
-        onAction: e.onAction,
-      );
+      _showMessage(e.message, actionLabel: e.actionLabel, onAction: e.onAction);
     } catch (e) {
       debugPrint('Gagal mengambil lokasi: $e');
       if (!mounted) return;
@@ -208,6 +235,10 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
   void _submit() {
     FocusScope.of(context).unfocus();
     if (!(_form.currentState?.validate() ?? false)) return;
+    if (_latitude == null || _longitude == null) {
+      _showMessage('Pilih titik alamat pada peta sebelum menyimpan.');
+      return;
+    }
     final initial = widget.initial;
     Navigator.of(context).pop(
       DeliveryAddress(
@@ -322,6 +353,17 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
                 padding: const EdgeInsets.symmetric(vertical: 14),
               ),
             ),
+            const SizedBox(height: 12),
+            const Text(
+              'Geser peta atau ketuk titik alamat',
+              style: TextStyle(color: ink, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            OsmRouteMap(
+              center: LatLng(_latitude ?? -6.2, _longitude ?? 106.8),
+              onTap: _chooseMapPoint,
+              height: 230,
+            ),
             if (_latitude != null && _longitude != null) ...[
               const SizedBox(height: 8),
               Text(
@@ -376,11 +418,6 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
               icon: Icons.check_rounded,
             ),
             const SizedBox(height: 10),
-            const Text(
-              'Titik peta belum tersedia karena aplikasi belum memakai layanan peta.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: muted, fontSize: 10.5, height: 1.4),
-            ),
           ],
         ),
       ),

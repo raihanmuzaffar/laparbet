@@ -49,6 +49,11 @@ class User extends Authenticatable implements FilamentUser
         return $this->hasMany(Order::class);
     }
 
+    public function customerAddresses(): HasMany
+    {
+        return $this->hasMany(CustomerAddress::class);
+    }
+
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);

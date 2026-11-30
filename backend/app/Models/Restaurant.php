@@ -28,6 +28,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'cover_image_path',
     'status',
     'is_open',
+    'auto_accept_orders',
+    'accept_pickup',
+    'prep_time_minutes',
     'opening_hours',
     'verified_at',
     'rejection_reason',
@@ -64,10 +67,28 @@ class Restaurant extends Model
         return $this->hasMany(Order::class);
     }
 
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(Review::class);
+    }
+
+    public function payouts(): HasMany
+    {
+        return $this->hasMany(Payout::class);
+    }
+
+    public function modificationRefunds()
+    {
+        return $this->hasManyThrough(OrderModificationRefund::class, OrderModificationRequest::class, 'restaurant_id', 'order_modification_request_id');
+    }
+
     protected function casts(): array
     {
         return [
             'is_open' => 'boolean',
+            'auto_accept_orders' => 'boolean',
+            'accept_pickup' => 'boolean',
+            'prep_time_minutes' => 'integer',
             'opening_hours' => 'array',
             'latitude' => 'decimal:7',
             'longitude' => 'decimal:7',

@@ -99,7 +99,9 @@ class OrderRecord {
     'pending' => 'Menunggu konfirmasi',
     'confirmed' => 'Dikonfirmasi warung',
     'preparing' => 'Sedang disiapkan',
-    'ready_for_pickup' => 'Siap diambil',
+    'ready_for_pickup' => deliveryMethod == 'restaurant_delivery'
+        ? 'Siap diantar'
+        : 'Siap diambil',
     'picked_up' => 'Sudah diambil',
     'on_the_way' => 'Sedang diantar',
     'delivered' => 'Selesai',

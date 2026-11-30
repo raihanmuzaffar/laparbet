@@ -26,6 +26,7 @@ class HomeScreen extends StatefulWidget {
     required this.onOpenRestaurantList,
     required this.onOpenRestaurant,
     required this.onOpenDish,
+    required this.onOpenChats,
   });
 
   final Map<String, dynamic> user;
@@ -37,6 +38,7 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenRestaurantList;
   final ValueChanged<Stall> onOpenRestaurant;
   final void Function(Dish dish, Stall stall) onOpenDish;
+  final VoidCallback onOpenChats;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -201,6 +203,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   cartCount: CartBadgeStore.instance.count,
                   onSearch: widget.onOpenSearch,
                   onCart: widget.onOpenCart,
+                  onChat: widget.onOpenChats,
                 ),
               ),
               SliverToBoxAdapter(

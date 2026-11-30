@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\MenuItem;
+use App\Models\OrderItem;
 use App\Models\Restaurant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
@@ -29,6 +31,22 @@ class RestaurantMenuController extends Controller
         return $ownedRestaurant;
     }
 
+    private function deleteImageIfUnused(string $path, int $exceptMenuItemId): void
+    {
+        $referencedByMenu = MenuItem::withTrashed()
+            ->where('image_path', $path)
+            ->whereKeyNot($exceptMenuItemId)
+            ->exists();
+
+        $referencedByOrder = OrderItem::query()
+            ->where('menu_image_path', $path)
+            ->exists();
+
+        if (! $referencedByMenu && ! $referencedByOrder) {
+            Storage::disk('s3')->delete($path);
+        }
+    }
+
     public function index(
         Request $request,
         Restaurant $restaurant
@@ -43,10 +61,13 @@ class RestaurantMenuController extends Controller
             ],
             'is_available' => ['sometimes', 'boolean'],
             'q' => ['sometimes', 'string', 'max:100'],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
         ]);
 
         $menus = $restaurant->menuItems()
             ->with('category:id,name,slug')
+            ->withSum(['orderItems as sold_count' => fn ($query) => $query
+                ->whereHas('order', fn ($order) => $order->where('status', 'delivered'))], 'quantity')
             ->when(
                 isset($validated['category_id']),
                 fn ($query) => $query->where('menu_category_id', $validated['category_id'])
@@ -64,7 +85,7 @@ class RestaurantMenuController extends Controller
             )
             ->orderBy('sort_order')
             ->latest()
-            ->paginate(20)
+            ->paginate($validated['per_page'] ?? 20)
             ->withQueryString();
 
         return response()->json([
@@ -89,6 +110,7 @@ class RestaurantMenuController extends Controller
             'price' => ['required', 'integer', 'min:1', 'max:1000000000'],
             'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'is_available' => ['sometimes', 'boolean'],
+            'stock' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:1000000'],
             'preparation_time_minutes' => ['nullable', 'integer', 'min:1', 'max:1440'],
             'sort_order' => ['sometimes', 'integer', 'min:0', 'max:1000000'],
         ]);
@@ -96,15 +118,34 @@ class RestaurantMenuController extends Controller
         $image = $validated['image'] ?? null;
         unset($validated['image']);
 
+        $imagePath = null;
+
         if ($image) {
-            $validated['image_path'] = $image->store(
+            $imagePath = $image->store(
                 "restaurants/{$restaurant->id}/menus",
                 's3'
             );
+
+            abort_if($imagePath === false, 500, 'Gagal menyimpan gambar menu.');
+
+            $validated['image_path'] = $imagePath;
         }
 
-        $menuItem = $restaurant->menuItems()->create($validated);
+        try {
+            $menuItem = DB::transaction(
+                fn () => $restaurant->menuItems()->create($validated)
+            );
+        } catch (\Throwable $exception) {
+            if ($imagePath) {
+                Storage::disk('s3')->delete($imagePath);
+            }
+
+            throw $exception;
+        }
+
         $menuItem->load('category:id,name,slug');
+        $menuItem->loadSum(['orderItems as sold_count' => fn ($query) => $query
+            ->whereHas('order', fn ($order) => $order->where('status', 'delivered'))], 'quantity');
 
         return response()->json([
             'message' => 'Menu berhasil ditambahkan.',
@@ -123,6 +164,9 @@ class RestaurantMenuController extends Controller
 
         $menuItem = $restaurant->menuItems()
             ->with('category:id,name,slug')
+            ->with('customizationGroups.options')
+            ->withSum(['orderItems as sold_count' => fn ($query) => $query
+                ->whereHas('order', fn ($order) => $order->where('status', 'delivered'))], 'quantity')
             ->findOrFail($menuItem->id);
 
         return response()->json([
@@ -153,6 +197,7 @@ class RestaurantMenuController extends Controller
             'price' => ['sometimes', 'required', 'integer', 'min:1', 'max:1000000000'],
             'image' => ['sometimes', 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'is_available' => ['sometimes', 'boolean'],
+            'stock' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:1000000'],
             'preparation_time_minutes' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:1440'],
             'sort_order' => ['sometimes', 'integer', 'min:0', 'max:1000000'],
         ]);
@@ -161,20 +206,44 @@ class RestaurantMenuController extends Controller
         $image = $validated['image'] ?? null;
         unset($validated['image']);
 
+        $newImagePath = null;
+
         if ($image) {
-            $validated['image_path'] = $image->store(
+            $newImagePath = $image->store(
                 "restaurants/{$restaurant->id}/menus",
                 's3'
             );
+
+            abort_if($newImagePath === false, 500, 'Gagal menyimpan gambar menu.');
+
+            $validated['image_path'] = $newImagePath;
         }
 
-        $menuItem->update($validated);
+        try {
+            $updated = DB::transaction(fn () => $menuItem->update($validated));
+        } catch (\Throwable $exception) {
+            if ($newImagePath) {
+                Storage::disk('s3')->delete($newImagePath);
+            }
 
-        if ($image && $oldImagePath) {
-            Storage::disk('s3')->delete($oldImagePath);
+            throw $exception;
+        }
+
+        if (! $updated) {
+            if ($newImagePath) {
+                Storage::disk('s3')->delete($newImagePath);
+            }
+
+            abort(500, 'Gagal memperbarui menu.');
+        }
+
+        if ($newImagePath && $oldImagePath) {
+            $this->deleteImageIfUnused($oldImagePath, $menuItem->id);
         }
 
         $menuItem->refresh()->load('category:id,name,slug');
+        $menuItem->loadSum(['orderItems as sold_count' => fn ($query) => $query
+            ->whereHas('order', fn ($order) => $order->where('status', 'delivered'))], 'quantity');
 
         return response()->json([
             'message' => 'Menu berhasil diperbarui.',

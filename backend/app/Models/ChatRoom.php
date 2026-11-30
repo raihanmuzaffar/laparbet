@@ -29,6 +29,11 @@ class ChatRoom extends Model
         return $this->hasMany(ChatMessage::class);
     }
 
+    public function latestMessage(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(ChatMessage::class)->latestOfMany('id');
+    }
+
     protected function casts(): array
     {
         return [

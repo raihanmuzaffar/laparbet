@@ -1,27 +1,80 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/customer_ui.dart';
 import '../../../services/api_client.dart';
+import '../../orders/screens/order_detail_screen.dart';
+import '../../chat/chat_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key});
+  const NotificationsScreen({super.key, this.onOrderNotification, this.onPayoutNotification});
+
+  final VoidCallback? onOrderNotification;
+  final VoidCallback? onPayoutNotification;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
 }
 
-class _NotificationsScreenState extends State<NotificationsScreen> {
+class NotificationIconButton extends StatefulWidget {
+  const NotificationIconButton({super.key, required this.onPressed});
+  final VoidCallback onPressed;
+  @override
+  State<NotificationIconButton> createState() => _NotificationIconButtonState();
+}
+
+class _NotificationIconButtonState extends State<NotificationIconButton> {
+  late Future<Map<String, dynamic>> _count;
+  @override
+  void initState() { super.initState(); _count = ApiClient.instance.notifications(); }
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(future: _count, builder: (context, snapshot) {
+    final count = (snapshot.data?['unread_count'] as num?)?.toInt() ?? 0;
+    return IconButton(onPressed: widget.onPressed, tooltip: 'Notifikasi', icon: Stack(clipBehavior: Clip.none, children: [const Icon(Icons.notifications_none_rounded, color: burgundy), if (count > 0) Positioned(right: -7, top: -5, child: CircleAvatar(radius: 8, backgroundColor: coral, child: Text(count > 9 ? '9+' : '$count', style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.w800))))]));
+  });
+}
+
+class _NotificationsScreenState extends State<NotificationsScreen> with WidgetsBindingObserver {
   bool _loading = true;
   bool _markingAll = false;
   String? _error;
   List<Map<String, dynamic>> _items = [];
   int _unreadCount = 0;
+  int _page = 1;
+  int _lastPage = 1;
+  bool _loadingMore = false;
+  Timer? _poller;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
+    _startPolling();
+  }
+
+  @override
+  void dispose() { _poller?.cancel(); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) { _poll(); _startPolling(); } else { _poller?.cancel(); _poller = null; }
+  }
+
+  void _startPolling() { _poller?.cancel(); _poller = Timer.periodic(const Duration(seconds: 45), (_) => _poll()); }
+
+  Future<void> _poll() async {
+    try {
+      final result = await ApiClient.instance.notifications(page: 1);
+      if (!mounted) return;
+      setState(() {
+        _items = List<Map<String, dynamic>>.from(result['notifications'] as List);
+        _unreadCount = (result['unread_count'] as num?)?.toInt() ?? 0;
+        _page = 1;
+        _lastPage = (result['last_page'] as num?)?.toInt() ?? 1;
+      });
+    } catch (_) {}
   }
 
   Future<void> _load() async {
@@ -31,13 +84,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     });
 
     try {
-      final result = await ApiClient.instance.notifications();
+      final result = await ApiClient.instance.notifications(page: 1);
       if (!mounted) return;
       setState(() {
         _items = List<Map<String, dynamic>>.from(
           result['notifications'] as List,
         );
         _unreadCount = result['unread_count'] as int;
+        _page = 1;
+        _lastPage = (result['last_page'] as num?)?.toInt() ?? 1;
         _loading = false;
       });
     } catch (error) {
@@ -46,6 +101,62 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         _error = error.toString();
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || _page >= _lastPage) return;
+    setState(() => _loadingMore = true);
+    try {
+      final result = await ApiClient.instance.notifications(page: _page + 1);
+      if (!mounted) return;
+      setState(() {
+        _items.addAll(List<Map<String, dynamic>>.from(result['notifications'] as List));
+        _page = (result['current_page'] as num?)?.toInt() ?? _page + 1;
+        _lastPage = (result['last_page'] as num?)?.toInt() ?? _lastPage;
+        _loadingMore = false;
+      });
+    } catch (_) { if (mounted) setState(() => _loadingMore = false); }
+  }
+
+  Future<void> _openNotification(Map<String, dynamic> item) async {
+    await _markRead(item);
+    if (!mounted) return;
+    final data = item['data'] is Map ? Map<String, dynamic>.from(item['data'] as Map) : <String, dynamic>{};
+    final type = data['resource_type']?.toString();
+    final id = int.tryParse(data['resource_id']?.toString() ?? '');
+    final notificationType = data['type']?.toString() ?? '';
+    if (notificationType.startsWith('payout_') && widget.onPayoutNotification != null) {
+      Navigator.of(context).pop();
+      widget.onPayoutNotification!();
+      return;
+    }
+    if (type == 'chat' && id != null) {
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatScreen(orderId: id, orderLabel: 'Chat pesanan #$id')));
+      return;
+    }
+    if (type == 'order' && id != null) {
+      final onOrder = widget.onOrderNotification;
+      if (onOrder != null) {
+        Navigator.of(context).pop();
+        onOrder();
+        return;
+      }
+      final messenger = ScaffoldMessenger.of(context);
+      try {
+        final user = await ApiClient.instance.me();
+        if (!mounted) return;
+        final roles = user['roles_list'];
+        if (roles is List && roles.contains('restaurant')) {
+          messenger.showSnackBar(const SnackBar(content: Text('Pesanan tersedia pada tab Pesanan Seller.')));
+        } else if (roles is List && roles.contains('courier')) {
+          messenger.showSnackBar(const SnackBar(content: Text('Tugas tersedia pada halaman kurir.')));
+        } else {
+          Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => OrderDetailScreen(orderId: id)));
+        }
+      } catch (_) {
+        if (mounted) messenger.showSnackBar(const SnackBar(content: Text('Notifikasi ditandai dibaca.')));
+      }
     }
   }
 
@@ -178,6 +289,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                   ),
                                 ),
                               ..._items.map(_notificationTile),
+                              if (_page < _lastPage)
+                                Center(child: TextButton(onPressed: _loadingMore ? null : _loadMore, child: Text(_loadingMore ? 'Memuat...' : 'Muat notifikasi lainnya'))),
                             ],
                           ),
                   ),
@@ -203,7 +316,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         borderRadius: BorderRadius.circular(18),
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
-          onTap: () => _markRead(item),
+          onTap: () => _openNotification(item),
           child: Container(
             padding: const EdgeInsets.all(15),
             decoration: BoxDecoration(

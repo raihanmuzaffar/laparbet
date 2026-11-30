@@ -4,6 +4,7 @@ namespace Tests\Feature\Api\V1;
 
 use App\Models\MenuCategory;
 use App\Models\MenuItem;
+use App\Models\MenuCustomizationGroup;
 use App\Models\Restaurant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -125,6 +126,42 @@ class CartTest extends TestCase
             ->assertJsonPath('data.cart.subtotal', 125000);
 
         $this->assertDatabaseCount('cart_items', 1);
+    }
+
+    public function test_customizations_are_priced_from_database_and_keep_distinct_cart_lines(): void
+    {
+        $customer = $this->createCustomer();
+        $restaurant = $this->createRestaurant();
+        $menu = $this->createMenu($restaurant, ['price' => 18000]);
+        $group = MenuCustomizationGroup::create(['menu_item_id' => $menu->id, 'name' => 'Topping', 'max_selections' => 3]);
+        $cheese = $group->options()->create(['name' => 'Keju', 'price' => 5000, 'is_available' => true]);
+        $sausage = $group->options()->create(['name' => 'Sosis', 'price' => 4000, 'is_available' => true]);
+
+        $this->actingAs($customer, 'sanctum')->postJson('/api/v1/cart/items', [
+            'menu_item_id' => $menu->id, 'quantity' => 1, 'customization_option_ids' => [$cheese->id], 'price' => 1,
+        ])->assertCreated()->assertJsonPath('data.cart.items.0.unit_price', 23000);
+
+        $this->actingAs($customer, 'sanctum')->postJson('/api/v1/cart/items', [
+            'menu_item_id' => $menu->id, 'quantity' => 1, 'customization_option_ids' => [$sausage->id],
+        ])->assertCreated()->assertJsonCount(2, 'data.cart.items')->assertJsonPath('data.cart.subtotal', 45000);
+
+        $this->assertDatabaseCount('cart_items', 2);
+    }
+
+    public function test_customization_option_from_another_menu_is_rejected(): void
+    {
+        $customer = $this->createCustomer();
+        $restaurant = $this->createRestaurant();
+        $menu = $this->createMenu($restaurant);
+        $otherMenu = $this->createMenu($restaurant, ['name' => 'Menu lain']);
+        $group = MenuCustomizationGroup::create(['menu_item_id' => $otherMenu->id, 'name' => 'Pilihan', 'max_selections' => 1]);
+        $option = $group->options()->create(['name' => 'Large', 'price' => 5000, 'is_available' => true]);
+
+        $this->actingAs($customer, 'sanctum')->postJson('/api/v1/cart/items', [
+            'menu_item_id' => $menu->id, 'customization_option_ids' => [$option->id],
+        ])->assertUnprocessable();
+
+        $this->assertDatabaseCount('cart_items', 0);
     }
 
     public function test_customer_gets_separate_carts_for_different_restaurants(): void
@@ -335,5 +372,63 @@ class CartTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.carts.0.total_items', 0)
             ->assertJsonPath('data.carts.0.items', []);
+    }
+
+    public function test_customer_cannot_add_more_than_available_stock(): void
+    {
+        $customer = $this->createCustomer();
+        $restaurant = $this->createRestaurant();
+        $menu = $this->createMenu($restaurant, ['stock' => 2]);
+
+        $this->actingAs($customer, 'sanctum')
+            ->postJson('/api/v1/cart/items', [
+                'menu_item_id' => $menu->id,
+                'quantity' => 3,
+            ])
+            ->assertStatus(409);
+
+        $this->assertDatabaseCount('cart_items', 0);
+    }
+
+    public function test_customer_cannot_add_out_of_stock_menu(): void
+    {
+        $customer = $this->createCustomer();
+        $restaurant = $this->createRestaurant();
+        $menu = $this->createMenu($restaurant, ['stock' => 0]);
+
+        $this->actingAs($customer, 'sanctum')
+            ->postJson('/api/v1/cart/items', [
+                'menu_item_id' => $menu->id,
+            ])
+            ->assertStatus(409);
+
+        $this->assertDatabaseCount('cart_items', 0);
+    }
+
+    public function test_customer_cannot_update_cart_quantity_above_stock(): void
+    {
+        $customer = $this->createCustomer();
+        $restaurant = $this->createRestaurant();
+        $menu = $this->createMenu($restaurant, ['stock' => 3]);
+
+        $this->actingAs($customer, 'sanctum')
+            ->postJson('/api/v1/cart/items', [
+                'menu_item_id' => $menu->id,
+                'quantity' => 1,
+            ])
+            ->assertCreated();
+
+        $cartItem = $customer->carts()->firstOrFail()->items()->firstOrFail();
+
+        $this->actingAs($customer, 'sanctum')
+            ->patchJson("/api/v1/cart/items/{$cartItem->id}", [
+                'quantity' => 4,
+            ])
+            ->assertStatus(409);
+
+        $this->assertDatabaseHas('cart_items', [
+            'id' => $cartItem->id,
+            'quantity' => 1,
+        ]);
     }
 }

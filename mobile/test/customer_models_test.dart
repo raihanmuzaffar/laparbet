@@ -1,8 +1,10 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laparbet/core/utils/format.dart';
 import 'package:laparbet/features/cart/models/cart_models.dart';
 import 'package:laparbet/features/home/models/catalog_models.dart';
 import 'package:laparbet/features/orders/models/order_models.dart';
+import 'package:laparbet/features/orders/screens/order_status_screen.dart';
 
 void main() {
   test('formatRupiah adds thousand separators', () {
@@ -82,5 +84,50 @@ void main() {
     expect(dish.stallId, 2);
     expect(dish.category, 'Makanan');
     expect(dish.prepMinutes, 12);
+  });
+
+  test('ready_for_pickup statusLabel matches delivery method', () {
+    final delivery = OrderRecord.fromJson({
+      'id': 10,
+      'order_number': 'LB-10',
+      'status': 'ready_for_pickup',
+      'delivery_method': 'restaurant_delivery',
+      'restaurant': {'id': 2, 'name': 'Warung Nasi'},
+    });
+    final pickup = OrderRecord.fromJson({
+      'id': 11,
+      'order_number': 'LB-11',
+      'status': 'ready_for_pickup',
+      'delivery_method': 'pickup',
+      'restaurant': {'id': 2, 'name': 'Warung Nasi'},
+    });
+
+    expect(delivery.statusLabel, 'Siap diantar');
+    expect(pickup.statusLabel, 'Siap diambil');
+  });
+
+  testWidgets('OrderStatusScreen shows restaurant delivery timeline steps', (
+    tester,
+  ) async {
+    final order = OrderRecord.fromJson({
+      'id': 12,
+      'order_number': 'LB-12',
+      'status': 'on_the_way',
+      'delivery_method': 'restaurant_delivery',
+      'restaurant': {'id': 2, 'name': 'Warung Nasi'},
+      'total': 30000,
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrderStatusScreen(initialOrders: [order]),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('Siap diantar warung'), findsOneWidget);
+    expect(find.text('Sedang diantar warung'), findsOneWidget);
+    expect(find.text('Siap diambil kurir'), findsNothing);
+    expect(find.text('Selesai'), findsOneWidget);
   });
 }

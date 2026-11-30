@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Restaurant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class RestaurantController extends Controller
@@ -75,6 +77,13 @@ class RestaurantController extends Controller
             ->restaurants()
             ->findOrFail($restaurant->id);
 
+        if (is_string($request->input('opening_hours'))) {
+            $decodedHours = json_decode($request->input('opening_hours'), true);
+            if (is_array($decodedHours)) {
+                $request->merge(['opening_hours' => $decodedHours]);
+            }
+        }
+
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:150'],
             'description' => ['sometimes', 'nullable', 'string', 'max:5000'],
@@ -87,10 +96,60 @@ class RestaurantController extends Controller
             'postal_code' => ['sometimes', 'nullable', 'string', 'max:10'],
             'latitude' => ['sometimes', 'nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['sometimes', 'nullable', 'numeric', 'between:-180,180'],
-            'opening_hours' => ['sometimes', 'nullable', 'array'],
+            'is_open' => ['sometimes', 'boolean'],
+            'auto_accept_orders' => ['sometimes', 'boolean'],
+            'accept_pickup' => ['sometimes', 'boolean'],
+            'prep_time_minutes' => ['sometimes', 'integer', 'min:5', 'max:180'],
+            'opening_hours' => ['sometimes', 'nullable', 'array', 'max:7'],
+            'opening_hours.*.day' => ['required_with:opening_hours', 'string', 'max:20'],
+            'opening_hours.*.open' => ['required_with:opening_hours', 'boolean'],
+            'opening_hours.*.from' => ['nullable', 'integer', 'between:0,1439'],
+            'opening_hours.*.to' => ['nullable', 'integer', 'between:0,1439'],
+            'logo' => ['sometimes', 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
+            'cover_image' => ['sometimes', 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
 
-        $restaurant->update($validated);
+        $logo = $validated['logo'] ?? null;
+        $cover = $validated['cover_image'] ?? null;
+        unset($validated['logo'], $validated['cover_image']);
+
+        if (($validated['is_open'] ?? false) === true && $restaurant->status !== 'active') {
+            abort(409, 'Restoran harus berstatus aktif sebelum dibuka.');
+        }
+
+        $oldLogo = $restaurant->logo_path;
+        $oldCover = $restaurant->cover_image_path;
+        $newPaths = [];
+
+        try {
+            if ($logo) {
+                $validated['logo_path'] = $logo->store("restaurants/{$restaurant->id}/profile", 's3');
+                abort_if($validated['logo_path'] === false, 500, 'Gagal menyimpan logo restoran.');
+                $newPaths[] = $validated['logo_path'];
+            }
+
+            if ($cover) {
+                $validated['cover_image_path'] = $cover->store("restaurants/{$restaurant->id}/profile", 's3');
+                abort_if($validated['cover_image_path'] === false, 500, 'Gagal menyimpan foto sampul.');
+                $newPaths[] = $validated['cover_image_path'];
+            }
+
+            DB::transaction(fn () => $restaurant->update($validated));
+        } catch (\Throwable $exception) {
+            foreach ($newPaths as $path) {
+                Storage::disk('s3')->delete($path);
+            }
+
+            throw $exception;
+        }
+
+        if ($logo && $oldLogo) {
+            Storage::disk('s3')->delete($oldLogo);
+        }
+
+        if ($cover && $oldCover) {
+            Storage::disk('s3')->delete($oldCover);
+        }
 
         return response()->json([
             'message' => 'Profil restoran berhasil diperbarui.',

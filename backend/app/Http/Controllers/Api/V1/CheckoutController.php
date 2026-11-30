@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Cart;
+use App\Models\MenuItem;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Services\ChatRoomService;
+use App\Services\MenuCustomizationPricing;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -38,6 +40,7 @@ class CheckoutController extends Controller
                 'string',
                 Rule::in(Order::DELIVERY_METHODS),
             ],
+            'carts.*.address_id' => ['nullable', 'integer'],
             'carts.*.recipient_name' => [
                 'nullable',
                 'string',
@@ -71,7 +74,7 @@ class CheckoutController extends Controller
         ]);
 
         foreach ($validated['carts'] as $index => $data) {
-            if ($data['delivery_method'] !== 'pickup') {
+            if ($data['delivery_method'] !== 'pickup' && empty($data['address_id'])) {
                 abort_if(
                     empty($data['recipient_name']) ||
                     empty($data['recipient_phone']) ||
@@ -82,7 +85,7 @@ class CheckoutController extends Controller
             }
 
             abort_if(
-                isset($data['delivery_latitude']) !== isset($data['delivery_longitude']),
+                empty($data['address_id']) && isset($data['delivery_latitude']) !== isset($data['delivery_longitude']),
                 422,
                 'Koordinat latitude dan longitude harus diisi bersamaan.'
             );
@@ -112,6 +115,14 @@ class CheckoutController extends Controller
             $createdOrders = [];
 
             foreach ($validated['carts'] as $checkoutData) {
+                if ($checkoutData['delivery_method'] !== 'pickup' && ! empty($checkoutData['address_id'])) {
+                    $savedAddress = $user->customerAddresses()->whereKey($checkoutData['address_id'])->firstOrFail();
+                    $checkoutData['recipient_name'] = $savedAddress->recipient_name;
+                    $checkoutData['recipient_phone'] = $savedAddress->phone;
+                    $checkoutData['delivery_address'] = $savedAddress->address;
+                    $checkoutData['delivery_latitude'] = $savedAddress->latitude;
+                    $checkoutData['delivery_longitude'] = $savedAddress->longitude;
+                }
                 /** @var Cart $cart */
                 $cart = $carts->get($checkoutData['cart_id']);
 
@@ -129,6 +140,12 @@ class CheckoutController extends Controller
                     'Restoran sedang tutup: '.$restaurant->name
                 );
 
+                abort_if(
+                    $checkoutData['delivery_method'] === 'pickup' && ! $restaurant->accept_pickup,
+                    409,
+                    'Restoran ini tidak melayani pengambilan sendiri.'
+                );
+
                 $items = $cart->items()
                     ->lockForUpdate()
                     ->with('menuItem.category')
@@ -141,9 +158,15 @@ class CheckoutController extends Controller
                 );
 
                 $subtotal = 0;
+                $lockedMenus = [];
+                $itemPricing = [];
 
                 foreach ($items as $item) {
-                    $menu = $item->menuItem;
+                    $menu = MenuItem::query()
+                        ->with('category')
+                        ->whereKey($item->menu_item_id)
+                        ->lockForUpdate()
+                        ->first();
 
                     abort_unless(
                         $menu &&
@@ -154,7 +177,22 @@ class CheckoutController extends Controller
                         'Ada menu yang sudah tidak tersedia di restoran '.$restaurant->name.'.'
                     );
 
-                    $subtotal += (int) $menu->price * (int) $item->quantity;
+                    $quantity = (int) $item->quantity;
+
+                    abort_unless(
+                        $menu->hasStock($quantity),
+                        409,
+                        'Stok menu '.$menu->name.' tidak mencukupi.'
+                    );
+
+                    if ($menu->stock !== null) {
+                        $menu->decrement('stock', $quantity);
+                    }
+
+                    $lockedMenus[$item->id] = $menu;
+                    $resolved = app(MenuCustomizationPricing::class)->resolve($menu, array_map('intval', $item->customizations ?? []));
+                    $itemPricing[$item->id] = $resolved;
+                    $subtotal += $resolved['unit_price'] * $quantity;
                 }
 
                 // Tarif sementara nol sampai aturan biaya ditentukan.
@@ -164,10 +202,14 @@ class CheckoutController extends Controller
 
                 $total = $subtotal + $deliveryFee + $serviceFee - $discount;
 
+                $autoConfirm = $restaurant->auto_accept_orders
+                    && $validated['payment_method'] === 'cod';
+
                 $order = $user->orders()->create([
                     'order_number' => 'LB-'.(string) Str::ulid(),
                     'restaurant_id' => $restaurant->id,
-                    'status' => 'pending',
+                    'status' => $autoConfirm ? 'confirmed' : 'pending',
+                    'confirmed_at' => $autoConfirm ? now() : null,
                     'delivery_method' => $checkoutData['delivery_method'],
                     'recipient_name' => $checkoutData['recipient_name'] ?? null,
                     'recipient_phone' => $checkoutData['recipient_phone'] ?? null,
@@ -189,8 +231,9 @@ class CheckoutController extends Controller
                 ]);
 
                 foreach ($items as $item) {
-                    $menu = $item->menuItem;
-                    $unitPrice = (int) $menu->price;
+                    $menu = $lockedMenus[$item->id];
+                    $resolved = $itemPricing[$item->id];
+                    $unitPrice = $resolved['unit_price'];
                     $quantity = (int) $item->quantity;
 
                     $order->items()->create([
@@ -201,6 +244,7 @@ class CheckoutController extends Controller
                         'quantity' => $quantity,
                         'subtotal' => $unitPrice * $quantity,
                         'notes' => $item->notes,
+                        'customization_snapshot' => $resolved['snapshot'],
                     ]);
                 }
 
@@ -281,6 +325,7 @@ class CheckoutController extends Controller
                         'quantity',
                         'subtotal',
                         'notes',
+                        'customization_snapshot',
                     ])),
                     'created_at' => $order->created_at,
                 ])->values(),

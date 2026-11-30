@@ -237,4 +237,29 @@ class PublicCatalogTest extends TestCase
             ->assertJsonCount(1, 'data.data')
             ->assertJsonPath('data.data.0.id', $restaurant->id);
     }
+
+    public function test_out_of_stock_menus_are_hidden_from_public_catalog(): void
+    {
+        $restaurant = $this->createRestaurant();
+        $category = $this->createCategory();
+
+        $this->createMenu($restaurant, $category, [
+            'name' => 'Nasi Goreng',
+            'stock' => 4,
+        ]);
+
+        $this->createMenu($restaurant, $category, [
+            'name' => 'Mie Habis',
+            'stock' => 0,
+        ]);
+
+        $this->getJson("/api/v1/public/restaurants/{$restaurant->id}/menu-items")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.data')
+            ->assertJsonPath('data.data.0.name', 'Nasi Goreng');
+
+        $this->getJson("/api/v1/public/restaurants/{$restaurant->id}")
+            ->assertOk()
+            ->assertJsonPath('data.restaurant.available_menu_items_count', 1);
+    }
 }

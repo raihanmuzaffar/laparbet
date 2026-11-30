@@ -20,6 +20,20 @@ mobile/build/
 mobile/.packages
 mobile/android/local.properties
 
+# Local development artifacts and preserved backups
+storage/backups/
+mobile/android/build/
+mobile/build/
+mobile/*.zip
+*.apk
+*.aab
+*.bak*
+*.backup*
+backend/TestMinimal.php
+backend/test_basic.php
+backend/test_simple.php
+.kiro/
+
 # IDE
 .idea/
 .vscode/

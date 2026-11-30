@@ -12,6 +12,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'role',
     'joined_at',
     'left_at',
+    'last_read_message_id',
+    'last_delivered_message_id',
 ])]
 class ChatParticipant extends Model
 {

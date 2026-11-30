@@ -232,6 +232,15 @@ class _OrderStatusCard extends StatelessWidget {
     ('delivered', 'Selesai'),
   ];
 
+  static const _restaurantDeliverySteps = [
+    ('pending', 'Pesanan dibuat'),
+    ('confirmed', 'Dikonfirmasi warung'),
+    ('preparing', 'Sedang disiapkan'),
+    ('ready_for_pickup', 'Siap diantar warung'),
+    ('on_the_way', 'Sedang diantar warung'),
+    ('delivered', 'Selesai'),
+  ];
+
   static const _deliverySteps = [
     ('pending', 'Pesanan dibuat'),
     ('confirmed', 'Dikonfirmasi warung'),
@@ -252,7 +261,11 @@ class _OrderStatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final steps = order.isPickup ? _pickupSteps : _deliverySteps;
+    final steps = switch (order.deliveryMethod) {
+      'pickup' => _pickupSteps,
+      'restaurant_delivery' => _restaurantDeliverySteps,
+      _ => _deliverySteps,
+    };
     final current = _stepIndex(steps);
     final dead = order.status == 'cancelled' || order.status == 'rejected';
 

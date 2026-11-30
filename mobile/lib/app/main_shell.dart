@@ -15,6 +15,7 @@ import '../features/search/screens/search_screen.dart';
 import '../services/cart_badge_store.dart';
 import '../features/cart/screens/cart_screen.dart';
 import '../features/home/models/catalog_models.dart';
+import '../features/chat/chat_conversations_screen.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({
@@ -86,6 +87,7 @@ class _MainShellState extends State<MainShell> {
             ),
             onOpenRestaurant: _openRestaurant,
             onOpenDish: _openDish,
+            onOpenChats: () => Navigator.of(context).push(customerRoute(const ChatConversationsScreen())),
           ),
           const SearchScreen(),
           FavoritesScreen(onBrowse: () => _go(1)),

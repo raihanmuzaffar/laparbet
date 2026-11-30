@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'models/address.dart';
+import '../../services/api_client.dart';
 
 class AddressStore extends ChangeNotifier {
   AddressStore._();
@@ -28,14 +29,21 @@ class AddressStore extends ChangeNotifier {
   Future<void> ensureLoaded() async {
     if (_loaded) return;
     try {
+      if (await ApiClient.instance.readToken() != null) {
+        final rows = await ApiClient.instance.addresses();
+        _items = rows.map(DeliveryAddress.fromJson).toList();
+        _loaded = true;
+        notifyListeners();
+        return;
+      }
       final raw = await _storage.read(key: _key);
       final decoded = raw == null ? null : jsonDecode(raw);
       if (decoded is List) {
         _items = decoded
             .whereType<Map>()
-            .map((row) => DeliveryAddress.fromJson(
-                  Map<String, dynamic>.from(row),
-                ))
+            .map(
+              (row) => DeliveryAddress.fromJson(Map<String, dynamic>.from(row)),
+            )
             .toList();
       }
     } catch (_) {
@@ -45,8 +53,26 @@ class AddressStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> upsert(DeliveryAddress address) async {
+  Future<DeliveryAddress> upsert(DeliveryAddress address) async {
     await ensureLoaded();
+    if (await ApiClient.instance.readToken() != null) {
+      final server = await ApiClient.instance.saveAddress(
+        address.toJson(),
+        id: int.tryParse(address.id),
+      );
+      final saved = DeliveryAddress.fromJson(server);
+      final next = [..._items.where((item) => item.id != saved.id)];
+      if (saved.isPrimary) {
+        for (var i = 0; i < next.length; i++) {
+          next[i] = next[i].copyWith(isPrimary: false);
+        }
+      }
+      next.add(saved);
+      _items = next;
+      await _persist();
+      notifyListeners();
+      return saved;
+    }
     final next = [..._items];
     final index = next.indexWhere((item) => item.id == address.id);
 
@@ -69,10 +95,15 @@ class AddressStore extends ChangeNotifier {
     _items = next;
     await _persist();
     notifyListeners();
+    return address;
   }
 
   Future<void> remove(String id) async {
     await ensureLoaded();
+    final serverId = int.tryParse(id);
+    if (await ApiClient.instance.readToken() != null && serverId != null) {
+      await ApiClient.instance.deleteAddress(serverId);
+    }
     final next = _items.where((item) => item.id != id).toList();
     if (next.isNotEmpty && !next.any((item) => item.isPrimary)) {
       next[0] = next[0].copyWith(isPrimary: true);
@@ -91,6 +122,16 @@ class AddressStore extends ChangeNotifier {
 
   Future<void> setPrimary(String id) async {
     await ensureLoaded();
+    if (await ApiClient.instance.readToken() != null) {
+      final matches = _items.where((item) => item.id == id);
+      final address = matches.isEmpty ? null : matches.first;
+      if (address != null) {
+        await ApiClient.instance.saveAddress(
+          address.copyWith(isPrimary: true).toJson(),
+          id: int.tryParse(id),
+        );
+      }
+    }
     _items = _items
         .map((item) => item.copyWith(isPrimary: item.id == id))
         .toList();

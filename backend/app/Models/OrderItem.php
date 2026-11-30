@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'quantity',
     'subtotal',
     'notes',
+    'customization_snapshot',
 ])]
 class OrderItem extends Model
 {
@@ -34,6 +35,7 @@ class OrderItem extends Model
             'unit_price' => 'integer',
             'quantity' => 'integer',
             'subtotal' => 'integer',
+            'customization_snapshot' => 'array',
         ];
     }
 }

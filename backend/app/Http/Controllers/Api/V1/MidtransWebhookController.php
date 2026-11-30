@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Payment;
 use App\Models\PaymentAttempt;
+use App\Notifications\DomainUserNotification;
+use App\Services\OrderModificationFinancialService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -259,6 +261,17 @@ class MidtransWebhookController extends Controller
 
             $lockedPayment->update($paymentUpdates);
         }, 3);
+
+        // Pembayaran tambahan diproses hanya sesudah webhook bertanda paid
+        // dan seluruh signature/nominal sudah diverifikasi di atas.
+        if ($mapping['payment'] === 'paid') {
+            $change = app(OrderModificationFinancialService::class)
+                ->settleAdditionalPayment($payment);
+            if ($change) {
+                $change->order->user?->notify(new DomainUserNotification(['title' => 'Perubahan pesanan diterapkan', 'message' => 'Pembayaran tambahan terverifikasi dan perubahan pesanan diterapkan.', 'type' => 'order_modification_additional_paid', 'resource_type' => 'order_modification', 'resource_id' => $change->id, 'action_url' => '/orders/'.$change->order_id]));
+                $change->creator?->notify(new DomainUserNotification(['title' => 'Pembayaran tambahan berhasil', 'message' => 'Perubahan order dapat diproses karena pembayaran tambahan telah terverifikasi.', 'type' => 'order_modification_additional_paid', 'resource_type' => 'order_modification', 'resource_id' => $change->id, 'action_url' => '/orders/'.$change->order_id]));
+            }
+        }
 
         return response()->json([
             'message' => 'Notifikasi pembayaran berhasil diproses.',

@@ -5,6 +5,7 @@ import '../../../core/utils/app_route.dart';
 import '../../../core/widgets/app_notice.dart';
 import '../../../core/widgets/customer_ui.dart';
 import '../../../services/profile_store.dart';
+import '../../../services/api_client.dart';
 import '../../checkout/screens/address_list_screen.dart';
 import 'restaurant_application_screen.dart';
 import 'notifications_screen.dart';
@@ -243,13 +244,18 @@ class ProfileScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 18),
-                _MenuTile(
-                  icon: Icons.notifications_none_rounded,
-                  title: 'Notifikasi',
-                  subtitle: 'Pembaruan pengajuan dan informasi akun',
-                  onTap: () =>
-                      Navigator.of(context)
-                          .push(customerRoute(const NotificationsScreen())),
+                FutureBuilder<Map<String, dynamic>>(
+                  future: ApiClient.instance.notifications(),
+                  builder: (context, snapshot) {
+                    final unread = (snapshot.data?['unread_count'] as num?)?.toInt() ?? 0;
+                    return _MenuTile(
+                      icon: Icons.notifications_none_rounded,
+                      title: 'Notifikasi',
+                      subtitle: unread == 0 ? 'Pembaruan pengajuan dan informasi akun' : '$unread notifikasi belum dibaca',
+                      trailing: unread == 0 ? null : CircleAvatar(radius: 12, backgroundColor: burgundy, child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800))),
+                      onTap: () => Navigator.of(context).push(customerRoute(const NotificationsScreen())),
+                    );
+                  },
                 ),
                 const SizedBox(height: 10),
                 _MenuTile(
@@ -327,12 +333,14 @@ class _MenuTile extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.trailing,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -380,7 +388,7 @@ class _MenuTile extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded, color: muted, size: 20),
+              trailing ?? const Icon(Icons.chevron_right_rounded, color: muted, size: 20),
             ],
           ),
         ),

@@ -57,6 +57,19 @@ class MidtransService
                 }
             }
 
+            // Pembayaran tambahan order modification tidak dihubungkan ke
+            // payment_orders karena satu order hanya memiliki payment awal.
+            // Detail tetap berasal dari metadata yang dibuat server.
+            if ($itemDetails === []) {
+                foreach ((array) ($payment->metadata['line_items'] ?? []) as $row) {
+                    $price = (int) ($row['price'] ?? -1);
+                    $quantity = (int) ($row['quantity'] ?? 0);
+                    if ($price < 0 || $quantity < 1 || empty($row['name'])) continue;
+                    $itemDetails[] = ['id' => (string) ($row['id'] ?? 'MOD-'.$payment->id), 'price' => $price, 'quantity' => $quantity, 'name' => Str::limit((string) $row['name'], 50, '')];
+                    $itemTotal += $price * $quantity;
+                }
+            }
+
             if (
                 $itemDetails === [] ||
                 $itemTotal !== (int) $payment->amount

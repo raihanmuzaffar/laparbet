@@ -164,22 +164,27 @@ class CourierAssignmentTest extends TestCase
         ]);
     }
 
-    public function test_courier_can_list_only_own_offered_assignments(): void
+    public function test_courier_can_list_only_own_active_assignments(): void
     {
         $courier = $this->createCourier(availability: 'busy');
         $otherCourier = $this->createCourier(availability: 'busy');
 
-        $ownOrder = $this->createOrder('ASSIGN-008');
+        $offeredOrder = $this->createOrder('ASSIGN-008');
+        $acceptedOrder = $this->createOrder('ASSIGN-008B');
         $otherOrder = $this->createOrder('ASSIGN-009');
 
-        $ownAssignment = $this->createOfferedAssignment($ownOrder, $courier);
+        $offered = $this->createOfferedAssignment($offeredOrder, $courier);
+        $accepted = $this->createOfferedAssignment($acceptedOrder, $courier);
+        $accepted->update(['status' => 'accepted']);
+
         $this->createOfferedAssignment($otherOrder, $otherCourier);
 
         $this->actingAs($courier, 'sanctum')
             ->getJson('/api/v1/courier/assignments')
             ->assertOk()
-            ->assertJsonCount(1, 'data.data')
-            ->assertJsonPath('data.data.0.id', $ownAssignment->id);
+            ->assertJsonCount(2, 'data.data')
+            ->assertJsonFragment(['id' => $offered->id, 'status' => 'offered'])
+            ->assertJsonFragment(['id' => $accepted->id, 'status' => 'accepted']);
     }
 
     public function test_courier_can_accept_own_offer(): void

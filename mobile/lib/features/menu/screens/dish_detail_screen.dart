@@ -27,12 +27,72 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
   final TextEditingController _notes = TextEditingController();
   int _quantity = 1;
   bool _saving = false;
+  bool _loadingCustomizations = true;
+  List<Map<String, dynamic>> _groups = const [];
+  final Set<int> _selectedOptions = {};
+  String? _customizationError;
 
   @override
   void initState() {
     super.initState();
     FavoritesStore.instance.ensureLoaded();
+    _loadCustomizations();
   }
+
+  Future<void> _loadCustomizations() async {
+    try {
+      final data = await ApiClient.instance.menuCustomizations(widget.dish.id);
+      if (!mounted) return;
+      setState(() {
+        _groups = (data['groups'] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        _loadingCustomizations = false;
+      });
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() {
+          _customizationError = error.message;
+          _loadingCustomizations = false;
+        });
+      }
+    }
+  }
+
+  int get _unitPrice =>
+      widget.dish.price +
+      _groups.fold<int>(0, (sum, group) {
+        final options = (group['options'] as List? ?? const [])
+            .whereType<Map>();
+        return sum +
+            options
+                .where(
+                  (option) =>
+                      _selectedOptions.contains((option['id'] as num).toInt()),
+                )
+                .fold<int>(
+                  0,
+                  (price, option) =>
+                      price + ((option['price'] as num?)?.toInt() ?? 0),
+                );
+      });
+
+  bool get _selectionValid => _groups.every((group) {
+    final groupId = (group['id'] as num).toInt();
+    final selected = _selectedOptions
+        .where(
+          (id) => ((group['options'] as List? ?? const []).whereType<Map>().any(
+            (option) => (option['id'] as num?)?.toInt() == id,
+          )),
+        )
+        .length;
+    final min =
+        (group['min_selections'] as num?)?.toInt() ??
+        (group['is_required'] == true ? 1 : 0);
+    final max = (group['max_selections'] as num?)?.toInt() ?? 1;
+    return selected >= min && selected <= max && groupId > 0;
+  });
 
   @override
   void dispose() {
@@ -56,6 +116,7 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
         widget.dish.id,
         quantity: _quantity,
         notes: _notes.text,
+        customizationOptionIds: _selectedOptions.toList()..sort(),
       );
       await CartBadgeStore.instance.refresh();
       if (!mounted) return;
@@ -74,7 +135,7 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
   Widget build(BuildContext context) {
     final dish = widget.dish;
     final favorite = FavoritesStore.instance.isDishFavorite(dish.id);
-    final total = dish.price * _quantity;
+    final total = _unitPrice * _quantity;
 
     return Scaffold(
       backgroundColor: cream,
@@ -181,10 +242,87 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
                     ),
                     const SizedBox(height: 16),
                   ],
+                  if (_loadingCustomizations)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (_customizationError != null)
+                    TextButton.icon(
+                      onPressed: _loadCustomizations,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Muat ulang pilihan menu'),
+                    )
+                  else
+                    for (final group in _groups) ...[
+                      SectionTitle(
+                        title:
+                            '${group['name']}${group['is_required'] == true ? ' *' : ''}',
+                        padding: EdgeInsets.zero,
+                      ),
+                      const SizedBox(height: 6),
+                      for (final rawOption
+                          in (group['options'] as List? ?? const []))
+                        if (rawOption is Map)
+                          Builder(
+                            builder: (context) {
+                              final option = Map<String, dynamic>.from(
+                                rawOption,
+                              );
+                              final id = (option['id'] as num).toInt();
+                              final available = option['is_available'] != false;
+                              final selected = _selectedOptions.contains(id);
+                              return CheckboxListTile(
+                                contentPadding: EdgeInsets.zero,
+                                value: selected,
+                                title: Text(
+                                  '${option['name']}${(option['price'] as num? ?? 0) > 0 ? ' (+${formatRupiah((option['price'] as num).toInt())})' : ''}',
+                                ),
+                                subtitle: available
+                                    ? null
+                                    : const Text('Habis'),
+                                onChanged: !available
+                                    ? null
+                                    : (value) => setState(() {
+                                        final max =
+                                            (group['max_selections'] as num?)
+                                                ?.toInt() ??
+                                            1;
+                                        final groupIds =
+                                            (group['options'] as List)
+                                                .whereType<Map>()
+                                                .map(
+                                                  (item) => (item['id'] as num)
+                                                      .toInt(),
+                                                )
+                                                .toSet();
+                                        if (value == true) {
+                                          _selectedOptions.removeWhere(
+                                            (old) =>
+                                                max == 1 &&
+                                                groupIds.contains(old),
+                                          );
+                                          if (_selectedOptions
+                                                  .where(groupIds.contains)
+                                                  .length <
+                                              max) {
+                                            _selectedOptions.add(id);
+                                          }
+                                        } else {
+                                          _selectedOptions.remove(id);
+                                        }
+                                      }),
+                              );
+                            },
+                          ),
+                      const SizedBox(height: 10),
+                    ],
                   InkWell(
                     borderRadius: BorderRadius.circular(16),
                     onTap: () => Navigator.of(context).push(
-                      customerRoute(RestaurantDetailScreen(stall: widget.stall)),
+                      customerRoute(
+                        RestaurantDetailScreen(stall: widget.stall),
+                      ),
                     ),
                     child: Container(
                       padding: const EdgeInsets.all(12),
@@ -229,19 +367,13 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
                               ],
                             ),
                           ),
-                          const Icon(
-                            Icons.chevron_right_rounded,
-                            color: muted,
-                          ),
+                          const Icon(Icons.chevron_right_rounded, color: muted),
                         ],
                       ),
                     ),
                   ),
                   const SizedBox(height: 22),
-                  const SectionTitle(
-                    title: 'Jumlah',
-                    padding: EdgeInsets.zero,
-                  ),
+                  const SectionTitle(title: 'Jumlah', padding: EdgeInsets.zero),
                   const SizedBox(height: 10),
                   Row(
                     children: [
@@ -300,9 +432,9 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
             children: [
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => Navigator.of(context).push(
-                  customerRoute(const CartScreen()),
-                ),
+                onTap: () =>
+                    Navigator.of(context)
+                        .push(customerRoute(const CartScreen())),
                 child: Container(
                   width: 50,
                   height: 50,
@@ -323,7 +455,12 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
                       ? 'Tambah ${formatRupiah(total)}'
                       : 'Warung sedang tutup',
                   loading: _saving,
-                  onPressed: widget.stall.isOpen ? _add : null,
+                  onPressed:
+                      widget.stall.isOpen &&
+                          !_loadingCustomizations &&
+                          _selectionValid
+                      ? _add
+                      : null,
                   icon: Icons.add_rounded,
                 ),
               ),

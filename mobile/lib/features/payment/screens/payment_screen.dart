@@ -48,6 +48,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 'cart_id': cart.id,
                 'delivery_method': widget.deliveryMethod,
                 if (widget.deliveryMethod != 'pickup') ...{
+                  if (int.tryParse(widget.address?.id ?? '') != null)
+                    'address_id': int.parse(widget.address!.id),
                   'recipient_name': widget.address?.recipientName,
                   'recipient_phone': widget.address?.phone,
                   'delivery_address': widget.address?.address,

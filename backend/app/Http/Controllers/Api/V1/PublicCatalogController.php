@@ -7,6 +7,8 @@ use App\Models\MenuCategory;
 use App\Models\Restaurant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PublicCatalogController extends Controller
 {
@@ -37,6 +39,7 @@ class PublicCatalogController extends Controller
             ->withCount([
                 'menuItems as available_menu_items_count' => fn ($query) => $query
                     ->where('is_available', true)
+                    ->where(fn ($stock) => $stock->whereNull('stock')->orWhere('stock', '>', 0))
                     ->whereHas('category', fn ($category) => $category->where('is_active', true)),
             ])
             ->orderBy('name')
@@ -56,6 +59,7 @@ class PublicCatalogController extends Controller
         $restaurant->loadCount([
             'menuItems as available_menu_items_count' => fn ($query) => $query
                 ->where('is_available', true)
+                ->where(fn ($stock) => $stock->whereNull('stock')->orWhere('stock', '>', 0))
                 ->whereHas('category', fn ($category) => $category->where('is_active', true)),
         ]);
 
@@ -77,6 +81,26 @@ class PublicCatalogController extends Controller
         return response()->json(['data' => $categories]);
     }
 
+    public function media(string $path): StreamedResponse
+    {
+        $normalized = ltrim($path, '/');
+
+        abort_if(
+            $normalized === ''
+            || str_contains($normalized, '..')
+            || str_contains($normalized, "\0"),
+            404
+        );
+
+        foreach (['public', 's3'] as $disk) {
+            if (Storage::disk($disk)->exists($normalized)) {
+                return Storage::disk($disk)->response($normalized);
+            }
+        }
+
+        abort(404);
+    }
+
     public function restaurantMenus(Request $request, Restaurant $restaurant): JsonResponse
     {
         abort_unless($restaurant->status === 'active', 404);
@@ -89,8 +113,10 @@ class PublicCatalogController extends Controller
 
         $menus = $restaurant->menuItems()
             ->where('is_available', true)
+            ->where(fn ($query) => $query->whereNull('stock')->orWhere('stock', '>', 0))
             ->whereHas('category', fn ($query) => $query->where('is_active', true))
             ->with('category:id,name,slug')
+            ->with(['customizationGroups' => fn ($query) => $query->with(['options' => fn ($options) => $options->where('is_available', true)->orderBy('sort_order')])])
             ->when(
                 isset($validated['category_id']),
                 fn ($query) => $query->where('menu_category_id', $validated['category_id'])
@@ -116,9 +142,28 @@ class PublicCatalogController extends Controller
             'preparation_time_minutes',
             'sort_order',
             'category',
+            'customization_groups',
         ]));
 
         return response()->json(['data' => $menus]);
+    }
+
+    public function menuCustomizations(\App\Models\MenuItem $menuItem): JsonResponse
+    {
+        abort_unless($menuItem->is_available && $menuItem->restaurant?->status === 'active', 404);
+        $menuItem->load(['customizationGroups' => fn ($query) => $query->with(['options' => fn ($options) => $options->orderBy('sort_order')])]);
+        return response()->json(['data' => [
+            'menu_item_id' => $menuItem->id,
+            'base_price' => (int) $menuItem->price,
+            'groups' => $menuItem->customizationGroups->map(fn ($group) => [
+                'id' => $group->id, 'name' => $group->name, 'is_required' => $group->is_required,
+                'min_selections' => $group->min_selections, 'max_selections' => $group->max_selections,
+                'options' => $group->options->map(fn ($option) => [
+                    'id' => $option->id, 'name' => $option->name, 'price' => (int) $option->price,
+                    'is_available' => $option->is_available,
+                ]),
+            ]),
+        ]]);
     }
 
     private function publicRestaurantData(Restaurant $restaurant): array

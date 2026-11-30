@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'price',
     'image_path',
     'is_available',
+    'stock',
     'preparation_time_minutes',
     'sort_order',
 ])]
@@ -43,11 +44,25 @@ class MenuItem extends Model
         return $this->hasMany(OrderItem::class);
     }
 
+    public function customizationGroups(): HasMany
+    {
+        return $this->hasMany(MenuCustomizationGroup::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    /**
+     * Stok null berarti tidak dibatasi.
+     */
+    public function hasStock(int $quantity = 1): bool
+    {
+        return $this->stock === null || $this->stock >= $quantity;
+    }
+
     protected function casts(): array
     {
         return [
             'price' => 'integer',
             'is_available' => 'boolean',
+            'stock' => 'integer',
             'preparation_time_minutes' => 'integer',
             'sort_order' => 'integer',
         ];

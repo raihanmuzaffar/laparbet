@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'cart_id',
     'menu_item_id',
+    'customization_hash',
+    'customizations',
     'quantity',
     'notes',
 ])]
@@ -28,6 +30,7 @@ class CartItem extends Model
     {
         return [
             'quantity' => 'integer',
+            'customizations' => 'array',
         ];
     }
 }

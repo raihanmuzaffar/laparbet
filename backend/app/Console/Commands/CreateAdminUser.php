@@ -4,6 +4,8 @@ namespace App\Console\Commands;
 
 use App\Models\User;
 use Illuminate\Console\Command;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 
@@ -43,13 +45,23 @@ class CreateAdminUser extends Command
             return self::SUCCESS;
         }
 
-        $user = User::create([
-            'name' => $name,
-            'email' => $email,
-            'password' => Hash::make($password),
-        ]);
+        try {
+            $user = DB::transaction(function () use ($name, $email, $password): User {
+                $user = User::create([
+                    'name' => $name,
+                    'email' => $email,
+                    'password' => Hash::make($password),
+                ]);
 
-        $user->assignRole('admin');
+                $user->assignRole('admin');
+
+                return $user;
+            });
+        } catch (UniqueConstraintViolationException) {
+            $this->error('Email sudah terdaftar. Akun tidak dibuat dan role akun lama tidak diubah.');
+
+            return self::FAILURE;
+        }
 
         $this->info('Akun administrator berhasil dibuat.');
         $this->line('Email: '.$user->email);

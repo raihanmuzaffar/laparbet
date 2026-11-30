@@ -5,6 +5,7 @@ namespace Tests\Feature\Api\V1;
 use App\Models\Cart;
 use App\Models\MenuCategory;
 use App\Models\MenuItem;
+use App\Models\MenuCustomizationGroup;
 use App\Models\Payment;
 use App\Models\Restaurant;
 use App\Models\User;
@@ -115,6 +116,28 @@ class CheckoutTest extends TestCase
         $this->assertDatabaseCount('order_items', 1);
         $this->assertDatabaseCount('carts', 0);
         $this->assertDatabaseCount('cart_items', 0);
+    }
+
+    public function test_checkout_reprices_customization_and_keeps_order_snapshot(): void
+    {
+        $customer = $this->createCustomer();
+        $restaurant = $this->createRestaurant();
+        $menu = $this->createMenu($restaurant, ['price' => 18000]);
+        $group = MenuCustomizationGroup::create(['menu_item_id' => $menu->id, 'name' => 'Ukuran', 'is_required' => true, 'min_selections' => 1, 'max_selections' => 1]);
+        $large = $group->options()->create(['name' => 'Large', 'price' => 5000, 'is_available' => true]);
+
+        $this->actingAs($customer, 'sanctum')->postJson('/api/v1/cart/items', [
+            'menu_item_id' => $menu->id, 'customization_option_ids' => [$large->id],
+        ])->assertCreated();
+        $cart = $customer->carts()->firstOrFail();
+        $response = $this->actingAs($customer, 'sanctum')->postJson('/api/v1/checkout', [
+            'payment_method' => 'cod', 'carts' => [$this->checkoutPayload($cart)],
+        ])->assertCreated()->assertJsonPath('data.orders.0.subtotal', 23000)
+            ->assertJsonPath('data.orders.0.items.0.unit_price', 23000)
+            ->assertJsonPath('data.orders.0.items.0.customization_snapshot.0.options.0.name', 'Large');
+
+        $menu->update(['price' => 25000]);
+        $this->assertDatabaseHas('order_items', ['order_id' => $response->json('data.orders.0.id'), 'unit_price' => 23000]);
     }
 
     public function test_checkout_splits_multiple_restaurants_into_separate_orders(): void
@@ -291,7 +314,7 @@ class CheckoutTest extends TestCase
         $firstRestaurant = $this->createRestaurant();
         $secondRestaurant = $this->createRestaurant();
 
-        $firstMenu = $this->createMenu($firstRestaurant);
+        $firstMenu = $this->createMenu($firstRestaurant, ['stock' => 5]);
         $secondMenu = $this->createMenu($secondRestaurant);
 
         $firstCart = $this->addMenuToCart($customer, $firstMenu);
@@ -309,9 +332,10 @@ class CheckoutTest extends TestCase
             ])
             ->assertStatus(409);
 
-        // Order pertama juga harus di-rollback.
+        // Order pertama juga harus di-rollback, termasuk pengurangan stok.
         $this->assertDatabaseCount('orders', 0);
         $this->assertDatabaseCount('order_items', 0);
+        $this->assertSame(5, $firstMenu->fresh()->stock);
 
         // Kedua keranjang tetap tersedia.
         $this->assertDatabaseCount('carts', 2);
@@ -503,5 +527,155 @@ class CheckoutTest extends TestCase
         $this->assertDatabaseCount('payments', 0);
         $this->assertDatabaseCount('orders', 0);
         $this->assertDatabaseCount('carts', 1);
+    }
+
+    public function test_checkout_decrements_limited_stock(): void
+    {
+        $customer = $this->createCustomer();
+        $restaurant = $this->createRestaurant();
+        $menu = $this->createMenu($restaurant, ['stock' => 10]);
+        $cart = $this->addMenuToCart($customer, $menu, 3);
+
+        $this->actingAs($customer, 'sanctum')
+            ->postJson('/api/v1/checkout', [
+                'carts' => [$this->checkoutPayload($cart)],
+            ])
+            ->assertCreated();
+
+        $this->assertSame(7, $menu->fresh()->stock);
+    }
+
+    public function test_checkout_does_not_touch_unlimited_stock(): void
+    {
+        $customer = $this->createCustomer();
+        $restaurant = $this->createRestaurant();
+        $menu = $this->createMenu($restaurant, ['stock' => null]);
+        $cart = $this->addMenuToCart($customer, $menu, 3);
+
+        $this->actingAs($customer, 'sanctum')
+            ->postJson('/api/v1/checkout', [
+                'carts' => [$this->checkoutPayload($cart)],
+            ])
+            ->assertCreated();
+
+        $this->assertNull($menu->fresh()->stock);
+    }
+
+    public function test_checkout_rejects_insufficient_stock_without_creating_order(): void
+    {
+        $customer = $this->createCustomer();
+        $restaurant = $this->createRestaurant();
+        $menu = $this->createMenu($restaurant, ['stock' => 5]);
+        $cart = $this->addMenuToCart($customer, $menu, 2);
+
+        $menu->update(['stock' => 1]);
+
+        $this->actingAs($customer, 'sanctum')
+            ->postJson('/api/v1/checkout', [
+                'carts' => [$this->checkoutPayload($cart)],
+            ])
+            ->assertStatus(409);
+
+        $this->assertSame(1, $menu->fresh()->stock);
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('carts', 1);
+    }
+
+    public function test_checkout_rejects_out_of_stock_menu(): void
+    {
+        $customer = $this->createCustomer();
+        $restaurant = $this->createRestaurant();
+        $menu = $this->createMenu($restaurant, ['stock' => 2]);
+        $cart = $this->addMenuToCart($customer, $menu);
+
+        $menu->update(['stock' => 0]);
+
+        $this->actingAs($customer, 'sanctum')
+            ->postJson('/api/v1/checkout', [
+                'carts' => [$this->checkoutPayload($cart)],
+            ])
+            ->assertStatus(409);
+
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('carts', 1);
+    }
+
+    public function test_concurrent_checkouts_cannot_take_stock_below_zero(): void
+    {
+        $firstCustomer = $this->createCustomer();
+        $secondCustomer = $this->createCustomer();
+
+        $restaurant = $this->createRestaurant();
+        $menu = $this->createMenu($restaurant, ['stock' => 1]);
+
+        $firstCart = $this->addMenuToCart($firstCustomer, $menu);
+        $secondCart = $this->addMenuToCart($secondCustomer, $menu);
+
+        $this->actingAs($firstCustomer, 'sanctum')
+            ->postJson('/api/v1/checkout', [
+                'carts' => [$this->checkoutPayload($firstCart)],
+            ])
+            ->assertCreated();
+
+        $this->actingAs($secondCustomer, 'sanctum')
+            ->postJson('/api/v1/checkout', [
+                'carts' => [$this->checkoutPayload($secondCart)],
+            ])
+            ->assertStatus(409);
+
+        $this->assertSame(0, $menu->fresh()->stock);
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseCount('carts', 1);
+    }
+
+    public function test_checkout_rejects_pickup_when_restaurant_disables_it(): void
+    {
+        $customer = $this->createCustomer();
+        $restaurant = $this->createRestaurant(['accept_pickup' => false]);
+        $menu = $this->createMenu($restaurant);
+        $cart = $this->addMenuToCart($customer, $menu);
+
+        $this->actingAs($customer, 'sanctum')
+            ->postJson('/api/v1/checkout', [
+                'carts' => [$this->checkoutPayload($cart)],
+            ])
+            ->assertStatus(409);
+
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('carts', 1);
+    }
+
+    public function test_cod_checkout_is_confirmed_immediately_when_auto_accept_is_on(): void
+    {
+        $customer = $this->createCustomer();
+        $restaurant = $this->createRestaurant(['auto_accept_orders' => true]);
+        $menu = $this->createMenu($restaurant);
+        $cart = $this->addMenuToCart($customer, $menu);
+
+        $this->actingAs($customer, 'sanctum')
+            ->postJson('/api/v1/checkout', [
+                'payment_method' => 'cod',
+                'carts' => [$this->checkoutPayload($cart)],
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.orders.0.status', 'confirmed');
+
+        $this->assertNotNull($restaurant->orders()->first()->confirmed_at);
+    }
+
+    public function test_midtrans_checkout_stays_pending_when_auto_accept_is_on(): void
+    {
+        $customer = $this->createCustomer();
+        $restaurant = $this->createRestaurant(['auto_accept_orders' => true]);
+        $menu = $this->createMenu($restaurant);
+        $cart = $this->addMenuToCart($customer, $menu);
+
+        $this->actingAs($customer, 'sanctum')
+            ->postJson('/api/v1/checkout', [
+                'payment_method' => 'midtrans',
+                'carts' => [$this->checkoutPayload($cart)],
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.orders.0.status', 'pending');
     }
 }
