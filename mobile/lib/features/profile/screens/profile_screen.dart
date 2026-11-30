@@ -9,6 +9,7 @@ import '../../../services/api_client.dart';
 import '../../checkout/screens/address_list_screen.dart';
 import 'restaurant_application_screen.dart';
 import 'notifications_screen.dart';
+import '../../courier/screens/courier_applications_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({
@@ -247,13 +248,31 @@ class ProfileScreen extends StatelessWidget {
                 FutureBuilder<Map<String, dynamic>>(
                   future: ApiClient.instance.notifications(),
                   builder: (context, snapshot) {
-                    final unread = (snapshot.data?['unread_count'] as num?)?.toInt() ?? 0;
+                    final unread =
+                        (snapshot.data?['unread_count'] as num?)?.toInt() ?? 0;
                     return _MenuTile(
                       icon: Icons.notifications_none_rounded,
                       title: 'Notifikasi',
-                      subtitle: unread == 0 ? 'Pembaruan pengajuan dan informasi akun' : '$unread notifikasi belum dibaca',
-                      trailing: unread == 0 ? null : CircleAvatar(radius: 12, backgroundColor: burgundy, child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800))),
-                      onTap: () => Navigator.of(context).push(customerRoute(const NotificationsScreen())),
+                      subtitle: unread == 0
+                          ? 'Pembaruan pengajuan dan informasi akun'
+                          : '$unread notifikasi belum dibaca',
+                      trailing: unread == 0
+                          ? null
+                          : CircleAvatar(
+                              radius: 12,
+                              backgroundColor: burgundy,
+                              child: Text(
+                                '$unread',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                      onTap: () =>
+                          Navigator.of(context)
+                              .push(customerRoute(const NotificationsScreen())),
                     );
                   },
                 ),
@@ -265,6 +284,17 @@ class ProfileScreen extends StatelessWidget {
                   onTap: () =>
                       Navigator.of(context)
                           .push(customerRoute(const AddressListScreen())),
+                ),
+                const SizedBox(height: 10),
+                _MenuTile(
+                  icon: Icons.delivery_dining_outlined,
+                  title: 'Pengajuan Kurir',
+                  subtitle: 'Lihat status pendaftaran kurir dari toko',
+                  onTap: () => Navigator.of(context).push(
+                    customerRoute(
+                      CourierApplicationsScreen(onActivated: onUserUpdated),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 10),
                 _MenuTile(
@@ -388,7 +418,12 @@ class _MenuTile extends StatelessWidget {
                   ],
                 ),
               ),
-              trailing ?? const Icon(Icons.chevron_right_rounded, color: muted, size: 20),
+              trailing ??
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: muted,
+                    size: 20,
+                  ),
             ],
           ),
         ),

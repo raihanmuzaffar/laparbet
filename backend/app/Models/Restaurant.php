@@ -77,6 +77,11 @@ class Restaurant extends Model
         return $this->hasMany(Payout::class);
     }
 
+    public function courierApplications(): HasMany
+    {
+        return $this->hasMany(CourierApplication::class);
+    }
+
     public function modificationRefunds()
     {
         return $this->hasManyThrough(OrderModificationRefund::class, OrderModificationRequest::class, 'restaurant_id', 'order_modification_request_id');

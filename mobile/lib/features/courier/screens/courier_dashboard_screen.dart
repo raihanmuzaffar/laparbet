@@ -19,8 +19,13 @@ import 'courier_earnings_screen.dart';
 /// Courier workspace. Assignment/profile data from Laravel is authoritative;
 /// Flutter state only handles loading, navigation, and GPS lifecycle.
 class CourierDashboardScreen extends StatefulWidget {
-  const CourierDashboardScreen({super.key, required this.onLogout});
+  const CourierDashboardScreen({
+    super.key,
+    required this.onLogout,
+    this.onSwitchToCustomer,
+  });
   final VoidCallback onLogout;
+  final VoidCallback? onSwitchToCustomer;
 
   @override
   State<CourierDashboardScreen> createState() => _CourierDashboardScreenState();
@@ -331,6 +336,12 @@ class _CourierDashboardScreenState extends State<CourierDashboardScreen>
         style: TextStyle(fontWeight: FontWeight.w800),
       ),
       actions: [
+        if (widget.onSwitchToCustomer != null)
+          IconButton(
+            tooltip: 'Mode pelanggan',
+            onPressed: widget.onSwitchToCustomer,
+            icon: const Icon(Icons.storefront_outlined),
+          ),
         IconButton(
           onPressed: () => Navigator.of(context).push(
             MaterialPageRoute<void>(

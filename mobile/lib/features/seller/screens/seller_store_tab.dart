@@ -13,6 +13,7 @@ import '../widgets/seller_widgets.dart';
 import 'seller_hours_screen.dart';
 import 'seller_profile_screen.dart';
 import 'seller_reviews_screen.dart';
+import 'seller_courier_screen.dart';
 
 class SellerStoreTab extends StatelessWidget {
   const SellerStoreTab({
@@ -75,7 +76,11 @@ class SellerStoreTab extends StatelessWidget {
             const SizedBox(height: 18),
             const Text(
               'Informasi & bantuan penjual',
-              style: TextStyle(color: ink, fontSize: 19, fontWeight: FontWeight.w800),
+              style: TextStyle(
+                color: ink,
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+              ),
             ),
             const SizedBox(height: 12),
             SellerCard(
@@ -84,7 +89,11 @@ class SellerStoreTab extends StatelessWidget {
                 children: [
                   Text(
                     'Status warung: $status',
-                    style: const TextStyle(color: ink, fontSize: 13.5, fontWeight: FontWeight.w700),
+                    style: const TextStyle(
+                      color: ink,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   const Text(
@@ -125,7 +134,10 @@ class SellerStoreTab extends StatelessWidget {
           TextButton(
             onPressed: () => Navigator.pop(context, true),
             style: TextButton.styleFrom(foregroundColor: coral),
-            child: const Text('Keluar', style: TextStyle(fontWeight: FontWeight.w800)),
+            child: const Text(
+              'Keluar',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
           ),
         ],
       ),
@@ -144,23 +156,29 @@ class SellerStoreTab extends StatelessWidget {
   }
 
   (String, Color) _statusBadge(String? status) => switch (status) {
-        'active' => ('Terverifikasi', authCustomerGreen),
-        'rejected' => ('Ditolak', coral),
-        'suspended' => ('Dinonaktifkan', coral),
-        _ => ('Menunggu persetujuan', const Color(0xFFB57616)),
-      };
+    'active' => ('Terverifikasi', authCustomerGreen),
+    'rejected' => ('Ditolak', coral),
+    'suspended' => ('Dinonaktifkan', coral),
+    _ => ('Menunggu persetujuan', const Color(0xFFB57616)),
+  };
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: Listenable.merge([controller, store]),
       builder: (context, _) {
-        final restaurant = controller.restaurant ?? controller.restaurants.firstOrNull;
+        final restaurant =
+            controller.restaurant ?? controller.restaurants.firstOrNull;
         final active = restaurant?['status'] == 'active';
         final address = restaurant?['address']?.toString();
-        final logoUrl = ApiClient.storageUrl(store.logoPath ?? restaurant?['logo_path']?.toString());
-        final name = restaurant?['name']?.toString() ?? controller.restaurantName;
-        final initial = name.isNotEmpty ? name.substring(0, 1).toUpperCase() : 'W';
+        final logoUrl = ApiClient.storageUrl(
+          store.logoPath ?? restaurant?['logo_path']?.toString(),
+        );
+        final name =
+            restaurant?['name']?.toString() ?? controller.restaurantName;
+        final initial = name.isNotEmpty
+            ? name.substring(0, 1).toUpperCase()
+            : 'W';
         final badge = _statusBadge(restaurant?['status']?.toString());
         final controlsEnabled = active && !store.savingSettings;
 
@@ -178,18 +196,49 @@ class SellerStoreTab extends StatelessWidget {
               const SizedBox(height: 18),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Card(
+                  color: Colors.white,
+                  child: ListTile(
+                    leading: const Icon(
+                      Icons.delivery_dining_outlined,
+                      color: burgundy,
+                    ),
+                    title: const Text(
+                      'Manajemen Kurir',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    subtitle: const Text(
+                      'Daftar, tambah, dan pantau pengajuan kurir',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: controller.restaurantId == null
+                        ? null
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => SellerCourierScreen(
+                                restaurantId: controller.restaurantId!,
+                                restaurantName: name,
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Reveal(
                   child: SellerCard(
                     onTap: controller.restaurant == null
                         ? null
                         : () => Navigator.of(context).push(
-                              customerRoute(
-                                SellerProfileScreen(
-                                  controller: controller,
-                                  store: store,
-                                ),
+                            customerRoute(
+                              SellerProfileScreen(
+                                controller: controller,
+                                store: store,
                               ),
                             ),
+                          ),
                     padding: const EdgeInsets.all(18),
                     child: Column(
                       children: [
@@ -233,7 +282,9 @@ class SellerStoreTab extends StatelessWidget {
                                       letterSpacing: -0.3,
                                     ),
                                   ),
-                                  if (address != null && address.isNotEmpty && address != 'null')
+                                  if (address != null &&
+                                      address.isNotEmpty &&
+                                      address != 'null')
                                     Padding(
                                       padding: const EdgeInsets.only(top: 3),
                                       child: Text(
@@ -249,12 +300,19 @@ class SellerStoreTab extends StatelessWidget {
                                     ),
                                   const SizedBox(height: 7),
                                   if (restaurant != null)
-                                    StatusPill(label: badge.$1, color: badge.$2),
+                                    StatusPill(
+                                      label: badge.$1,
+                                      color: badge.$2,
+                                    ),
                                 ],
                               ),
                             ),
                             if (controller.restaurant != null)
-                              const Icon(Icons.edit_outlined, color: muted, size: 20),
+                              const Icon(
+                                Icons.edit_outlined,
+                                color: muted,
+                                size: 20,
+                              ),
                           ],
                         ),
                         const SizedBox(height: 16),
@@ -263,7 +321,9 @@ class SellerStoreTab extends StatelessWidget {
                         Row(
                           children: [
                             _Fact(
-                              value: store.averageRating.toStringAsFixed(1).replaceAll('.', ','),
+                              value: store.averageRating
+                                  .toStringAsFixed(1)
+                                  .replaceAll('.', ','),
                               label: 'Rating',
                               icon: Icons.star_rounded,
                             ),
@@ -315,7 +375,8 @@ class SellerStoreTab extends StatelessWidget {
                           value: store.storeOpen,
                           semanticLabel: 'Terima pesanan',
                           onChanged: controlsEnabled
-                              ? (v) => _runSetting(context, () => store.setOpen(v))
+                              ? (v) =>
+                                    _runSetting(context, () => store.setOpen(v))
                               : null,
                         ),
                       ),
@@ -323,9 +384,9 @@ class SellerStoreTab extends StatelessWidget {
                         icon: Icons.schedule_rounded,
                         title: 'Jam operasional',
                         subtitle: _hoursSummary(),
-                        onTap: () => Navigator.of(context).push(
-                          customerRoute(SellerHoursScreen(store: store)),
-                        ),
+                        onTap: () => Navigator.of(
+                          context,
+                        ).push(customerRoute(SellerHoursScreen(store: store))),
                       ),
                       SettingRow(
                         icon: Icons.star_outline_rounded,
@@ -349,12 +410,16 @@ class SellerStoreTab extends StatelessWidget {
                       SettingRow(
                         icon: Icons.bolt_rounded,
                         title: 'Terima otomatis',
-                        subtitle: 'Pesanan langsung dikonfirmasi tanpa menunggu kamu',
+                        subtitle:
+                            'Pesanan langsung dikonfirmasi tanpa menunggu kamu',
                         trailing: SellerSwitch(
                           value: store.autoAccept,
                           semanticLabel: 'Terima otomatis',
                           onChanged: controlsEnabled
-                              ? (v) => _runSetting(context, () => store.setAutoAccept(v))
+                              ? (v) => _runSetting(
+                                  context,
+                                  () => store.setAutoAccept(v),
+                                )
                               : null,
                         ),
                       ),
@@ -366,7 +431,10 @@ class SellerStoreTab extends StatelessWidget {
                           value: store.acceptPickup,
                           semanticLabel: 'Layani ambil sendiri',
                           onChanged: controlsEnabled
-                              ? (v) => _runSetting(context, () => store.setAcceptPickup(v))
+                              ? (v) => _runSetting(
+                                  context,
+                                  () => store.setAcceptPickup(v),
+                                )
                               : null,
                         ),
                       ),
@@ -395,7 +463,10 @@ class SellerStoreTab extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(22, 6, 22, 0),
                   child: Text(
                     'Waktu siap dalam menit, naik atau turun per 1 menit.',
-                    style: TextStyle(color: muted.withValues(alpha: 0.9), fontSize: 11.5),
+                    style: TextStyle(
+                      color: muted.withValues(alpha: 0.9),
+                      fontSize: 11.5,
+                    ),
                   ),
                 ),
               ],
@@ -445,11 +516,21 @@ class _Fact extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 17, color: icon == Icons.star_rounded ? const Color(0xFFF0A24B) : burgundy),
+              Icon(
+                icon,
+                size: 17,
+                color: icon == Icons.star_rounded
+                    ? const Color(0xFFF0A24B)
+                    : burgundy,
+              ),
               const SizedBox(width: 5),
               Text(
                 value,
-                style: const TextStyle(color: ink, fontSize: 17, fontWeight: FontWeight.w800),
+                style: const TextStyle(
+                  color: ink,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ],
           ),

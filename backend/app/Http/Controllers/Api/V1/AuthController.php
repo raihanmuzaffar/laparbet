@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\CourierApplicationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -16,12 +17,28 @@ class AuthController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'string', 'email:rfc', 'max:255', 'unique:users,email'],
+            'phone' => ['nullable', 'string', 'max:30'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
+
+        $phone = isset($validated['phone'])
+            ? CourierApplicationService::normalizePhone($validated['phone'])
+            : null;
+
+        if ($phone !== null) {
+            CourierApplicationService::assertValidPhone($phone);
+        }
+
+        if ($phone !== null && User::where('phone', $phone)->exists()) {
+            throw ValidationException::withMessages([
+                'phone' => ['Nomor telepon sudah terdaftar.'],
+            ]);
+        }
 
         $user = User::create([
             'name' => $validated['name'],
             'email' => strtolower($validated['email']),
+            'phone' => $phone,
             'password' => $validated['password'],
         ]);
 

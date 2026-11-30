@@ -9,6 +9,7 @@ import '../widgets/auth_bits.dart';
 import '../widgets/auth_scaffold.dart';
 import 'login_screen.dart';
 import 'register_screen.dart';
+import '../../courier/screens/courier_onboarding_screen.dart';
 
 /// Memilih peran sebelum mendaftar. Dua pilihan ditampilkan sebagai kartu
 /// yang menjelaskan apa yang bisa dilakukan tiap peran.
@@ -18,6 +19,12 @@ class RoleScreen extends StatelessWidget {
   final AuthenticatedCallback onAuthenticated;
 
   void _pick(BuildContext context, UserRole role) {
+    if (role == UserRole.courier) {
+      Navigator.of(context).push(
+        authRoute(CourierOnboardingScreen(onAuthenticated: onAuthenticated)),
+      );
+      return;
+    }
     Navigator.of(context).push(
       authRoute(RegisterScreen(role: role, onAuthenticated: onAuthenticated)),
     );
@@ -82,15 +89,27 @@ class RoleScreen extends StatelessWidget {
               onTap: () => _pick(context, UserRole.seller),
             ),
           ),
+          const SizedBox(height: 14),
+          Reveal(
+            delay: const Duration(milliseconds: 450),
+            child: _RoleCard(
+              icon: Icons.delivery_dining_rounded,
+              color: authCustomerGreen,
+              title: 'Kurir',
+              body:
+                  'Daftar melalui undangan toko dan antar pesanan dengan aman.',
+              onTap: () => _pick(context, UserRole.courier),
+            ),
+          ),
           const Spacer(),
           Reveal(
             delay: const Duration(milliseconds: 480),
             child: AuthFooterLink(
               prompt: 'Sudah punya akun?',
               action: 'Masuk',
-              onTap: () => Navigator.of(context).push(
-                authRoute(LoginScreen(onAuthenticated: onAuthenticated)),
-              ),
+              onTap: () => Navigator.of(
+                context,
+              ).push(authRoute(LoginScreen(onAuthenticated: onAuthenticated))),
             ),
           ),
         ],

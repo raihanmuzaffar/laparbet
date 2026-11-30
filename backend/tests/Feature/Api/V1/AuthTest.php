@@ -4,7 +4,7 @@ namespace Tests\Feature\Api\V1;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Routing\Middleware\ThrottleRequests;
+use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
 class AuthTest extends TestCase
@@ -15,7 +15,9 @@ class AuthTest extends TestCase
     {
         parent::setUp();
 
-        $this->withoutMiddleware(ThrottleRequests::class);
+        // Keep production throttling enabled; reset only the test cache so one
+        // test's login attempts do not leak into the next test.
+        Cache::flush();
     }
 
     public function test_customer_can_register_and_receive_token(): void

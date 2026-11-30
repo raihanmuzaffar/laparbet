@@ -3,6 +3,7 @@
 namespace Tests\Feature\Api\V1;
 
 use App\Models\CourierProfile;
+use App\Models\CourierApplication;
 use App\Models\DeliveryAssignment;
 use App\Models\Order;
 use App\Models\Restaurant;
@@ -22,7 +23,7 @@ class CourierAssignmentTest extends TestCase
         return Order::create([
             'order_number' => $number,
             'user_id' => User::factory()->create()->id,
-            'restaurant_id' => Restaurant::factory()->create()->id,
+            'restaurant_id' => Restaurant::factory()->create(['status' => 'active'])->id,
             'status' => $status,
             'delivery_method' => $method,
         ]);
@@ -61,6 +62,17 @@ class CourierAssignmentTest extends TestCase
         $admin = User::factory()->admin()->create();
         $courier = $this->createCourier();
         $order = $this->createOrder('ASSIGN-001');
+        CourierApplication::create([
+            'restaurant_id' => $order->restaurant_id,
+            'applicant_user_id' => $courier->id,
+            'candidate_name' => $courier->name,
+            'phone' => '081234567890',
+            'address' => 'Jalan Merdeka 1',
+            'vehicle_type' => 'motorcycle',
+            'status' => 'approved',
+            'candidate_confirmed_at' => now(),
+            'approved_at' => now(),
+        ]);
 
         $this->actingAs($admin, 'sanctum')
             ->postJson("/api/v1/admin/orders/{$order->id}/assign-courier", [
@@ -102,6 +114,47 @@ class CourierAssignmentTest extends TestCase
         $this->assertDatabaseMissing('delivery_assignments', [
             'order_id' => $order->id,
         ]);
+    }
+
+    public function test_admin_cannot_assign_courier_without_approved_restaurant_relationship(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $courier = $this->createCourier();
+        $order = $this->createOrder('ASSIGN-RELATION-001');
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/admin/orders/{$order->id}/assign-courier", ['courier_id' => $courier->id])
+            ->assertStatus(403);
+    }
+
+    public function test_admin_cannot_assign_from_suspended_or_deleted_restaurant(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $courier = $this->createCourier();
+        $order = $this->createOrder('ASSIGN-RESTAURANT-001');
+        $restaurant = $order->restaurant;
+        $restaurant->update(['status' => 'suspended']);
+        CourierApplication::create([
+            'restaurant_id' => $restaurant->id,
+            'applicant_user_id' => $courier->id,
+            'candidate_name' => $courier->name,
+            'phone' => '081234567892',
+            'address' => 'Jalan Merdeka 2',
+            'vehicle_type' => 'motorcycle',
+            'status' => 'approved',
+            'candidate_confirmed_at' => now(),
+            'approved_at' => now(),
+        ]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/admin/orders/{$order->id}/assign-courier", ['courier_id' => $courier->id])
+            ->assertStatus(409);
+
+        $restaurant->update(['status' => 'active']);
+        $restaurant->delete();
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/admin/orders/{$order->id}/assign-courier", ['courier_id' => $courier->id])
+            ->assertStatus(409);
     }
 
     public function test_admin_cannot_assign_offline_courier(): void

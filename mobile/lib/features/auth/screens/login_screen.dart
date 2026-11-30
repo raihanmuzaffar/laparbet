@@ -11,9 +11,10 @@ import '../widgets/auth_text_field.dart';
 import 'role_screen.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, required this.onAuthenticated});
+  const LoginScreen({super.key, required this.onAuthenticated, this.afterLogin});
 
   final AuthenticatedCallback onAuthenticated;
+  final Future<String?> Function(Map<String, dynamic> user)? afterLogin;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -50,6 +51,13 @@ class _LoginScreenState extends State<LoginScreen> {
         password: _password.text,
         remember: _remember,
       );
+      if (widget.afterLogin != null) {
+        final error = await widget.afterLogin!(user);
+        if (error != null) {
+          if (mounted) setState(() => _error = error);
+          return;
+        }
+      }
       if (mounted) finishAuth(context, widget.onAuthenticated, user);
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);

@@ -22,10 +22,12 @@ class MainShell extends StatefulWidget {
     super.key,
     required this.user,
     required this.onLogout,
+    this.onUserUpdated,
   });
 
   final Map<String, dynamic> user;
   final VoidCallback onLogout;
+  final ValueChanged<Map<String, dynamic>>? onUserUpdated;
 
   @override
   State<MainShell> createState() => _MainShellState();
@@ -51,21 +53,17 @@ class _MainShellState extends State<MainShell> {
   }
 
   void _openRestaurant(Stall stall) {
-    Navigator.of(context).push(
-      customerRoute(RestaurantDetailScreen(stall: stall)),
-    );
+    Navigator.of(context)
+        .push(customerRoute(RestaurantDetailScreen(stall: stall)));
   }
 
   void _openDish(Dish dish, Stall stall) {
-    Navigator.of(context).push(
-      customerRoute(DishDetailScreen(dish: dish, stall: stall)),
-    );
+    Navigator.of(context)
+        .push(customerRoute(DishDetailScreen(dish: dish, stall: stall)));
   }
 
   void _openAddresses() {
-    Navigator.of(context).push(
-      customerRoute(const AddressListScreen()),
-    );
+    Navigator.of(context).push(customerRoute(const AddressListScreen()));
   }
 
   @override
@@ -82,12 +80,14 @@ class _MainShellState extends State<MainShell> {
             onOpenAddresses: _openAddresses,
             onOpenSearch: () => _go(1),
             onOpenFavorites: () => _go(2),
-            onOpenRestaurantList: () => Navigator.of(context).push(
-              customerRoute(const RestaurantListScreen()),
-            ),
+            onOpenRestaurantList: () =>
+                Navigator.of(context)
+                    .push(customerRoute(const RestaurantListScreen())),
             onOpenRestaurant: _openRestaurant,
             onOpenDish: _openDish,
-            onOpenChats: () => Navigator.of(context).push(customerRoute(const ChatConversationsScreen())),
+            onOpenChats: () =>
+                Navigator.of(context)
+                    .push(customerRoute(const ChatConversationsScreen())),
           ),
           const SearchScreen(),
           FavoritesScreen(onBrowse: () => _go(1)),
@@ -95,16 +95,16 @@ class _MainShellState extends State<MainShell> {
           ProfileScreen(
             user: _user,
             onLogout: widget.onLogout,
-            onUserUpdated: (user) => setState(() => _user = user),
+            onUserUpdated: (user) {
+              setState(() => _user = user);
+              widget.onUserUpdated?.call(user);
+            },
             onOrders: () => _go(3),
             onFavorites: () => _go(2),
           ),
         ],
       ),
-      bottomNavigationBar: HomeNavBar(
-        selectedIndex: _index,
-        onSelected: _go,
-      ),
+      bottomNavigationBar: HomeNavBar(selectedIndex: _index, onSelected: _go),
     );
   }
 }

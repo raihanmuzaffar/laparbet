@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\ChatController;
 use App\Http\Controllers\Api\V1\CheckoutController;
 use App\Http\Controllers\Api\V1\CourierAssignmentController;
+use App\Http\Controllers\Api\V1\CourierApplicationController;
 use App\Http\Controllers\Api\V1\CourierProfileController;
 use App\Http\Controllers\Api\V1\CourierTrackingController;
 use App\Http\Controllers\Api\V1\CourierProofController;
@@ -113,6 +114,20 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::get('/', 'index')->name('index');
             Route::get('/payments', 'payments')->name('payments');
         });
+
+    Route::middleware('auth:sanctum')
+        ->prefix('courier/applications')
+        ->controller(CourierApplicationController::class)
+        ->group(function (): void {
+            Route::get('/', 'mine')->name('courier.applications.mine');
+            Route::patch('/{application}/confirm', 'confirm')->name('courier.applications.confirm');
+        });
+    Route::middleware('throttle:courier-claim')->post('/courier/applications/claim', [CourierApplicationController::class, 'claim'])->name('courier.applications.claim');
+    Route::middleware('throttle:courier-claim')->post('/courier/applications/resume', [CourierApplicationController::class, 'resume'])->name('courier.applications.resume');
+    Route::middleware('throttle:courier-activation')->post('/courier/applications/{application}/activate', [CourierApplicationController::class, 'activate'])->name('courier.applications.activate');
+    Route::middleware(['auth:sanctum', 'throttle:courier-claim'])
+        ->post('/courier/applications/claim-existing', [CourierApplicationController::class, 'claimExisting'])
+        ->name('courier.applications.claim-existing');
 
     Route::middleware(['auth:sanctum', 'role:customer'])->get('/orders/{order}/tracking', [CourierTrackingController::class, 'show'])->name('orders.tracking');
     Route::middleware(['auth:sanctum', 'role:customer'])->get('/delivery-assignments/{assignment}/proof/file', [CourierProofController::class, 'downloadForCustomer'])->name('orders.proof.file');
@@ -264,6 +279,15 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::post('/{restaurant}/payouts', [RestaurantEarningsController::class, 'withdraw'])
                     ->name('payouts.store');
 
+                Route::get('/{restaurant}/couriers', [CourierApplicationController::class, 'sellerIndex'])
+                    ->name('couriers.index');
+                Route::post('/{restaurant}/couriers', [CourierApplicationController::class, 'sellerStore'])
+                    ->name('couriers.store');
+                Route::get('/{restaurant}/couriers/{application}', [CourierApplicationController::class, 'sellerShow'])
+                    ->name('couriers.show');
+                Route::post('/{restaurant}/couriers/{application}/cancel', [CourierApplicationController::class, 'sellerCancel'])
+                    ->name('couriers.cancel');
+
             });
 
         Route::middleware('role:admin')
@@ -305,6 +329,16 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::patch('/couriers/{courier}/revoke', 'revoke')->name('couriers.revoke');
                 Route::get('/delivery-orders', 'deliveryOrders')->name('delivery-orders.index');
                 Route::post('/orders/{order}/assign-courier', 'assignCourier')->name('orders.assign-courier');
+            });
+
+        Route::middleware('role:admin')
+            ->prefix('admin/courier-applications')
+            ->name('admin.courier-applications.')
+            ->controller(CourierApplicationController::class)
+            ->group(function (): void {
+                Route::get('/', 'adminIndex')->name('index');
+                Route::patch('/{application}/approve', 'adminApprove')->name('approve');
+                Route::patch('/{application}/reject', 'adminReject')->name('reject');
             });
 
         Route::middleware('role:admin')

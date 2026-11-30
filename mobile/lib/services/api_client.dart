@@ -43,6 +43,7 @@ class ApiClient {
 
   static const FlutterSecureStorage _storage = FlutterSecureStorage();
   static const String _tokenKey = 'laparbet_access_token';
+  static const String _courierRecoveryKey = 'laparbet_courier_recovery_token';
 
   http.Client _client = http.Client();
 
@@ -60,28 +61,101 @@ class ApiClient {
     return previous;
   }
 
+  /// Widget tests run without platform channels; keep auth state in memory.
+  @visibleForTesting
+  void setMemoryOnlyStorageForTest(bool value) {
+    _memoryOnlyStorage = value;
+  }
+
+  bool _memoryOnlyStorage = false;
+
   /// Dipanggil saat permintaan terotorisasi ditolak dengan 401 (token kedaluwarsa/tidak sah).
   VoidCallback? onUnauthorized;
 
   // Token sesi tanpa "Ingat saya": hanya di memori, hilang saat app ditutup.
   String? _sessionToken;
 
-  Future<String?> readToken() async =>
-      _sessionToken ?? await _storage.read(key: _tokenKey);
+  Future<String?> readToken() async {
+    if (_memoryOnlyStorage) return _sessionToken;
+    try {
+      return _sessionToken ?? await _storage.read(key: _tokenKey);
+    } catch (_) {
+      return _sessionToken;
+    }
+  }
 
   Future<void> saveToken(String token, {bool remember = true}) async {
     if (remember) {
+      if (_memoryOnlyStorage) {
+        _sessionToken = token;
+        return;
+      }
       _sessionToken = null;
-      await _storage.write(key: _tokenKey, value: token);
+      try {
+        await _storage.write(key: _tokenKey, value: token);
+      } catch (_) {
+        // Secure storage unavailable: keep the session in memory.
+        _sessionToken = token;
+      }
     } else {
       _sessionToken = token;
-      await _storage.delete(key: _tokenKey);
+      if (_memoryOnlyStorage) return;
+      try {
+        await _storage.delete(key: _tokenKey);
+      } catch (_) {
+        // Nothing persisted to clear.
+      }
     }
   }
 
   Future<void> clearToken() async {
     _sessionToken = null;
-    await _storage.delete(key: _tokenKey);
+    if (_memoryOnlyStorage) return;
+    try {
+      await _storage.delete(key: _tokenKey);
+    } catch (_) {
+      // Nothing persisted to clear.
+    }
+  }
+
+  @visibleForTesting
+  String? setRecoveryTokenForTest(String? token) {
+    final previous = _recoveryToken;
+    _recoveryToken = token;
+    return previous;
+  }
+
+  String? _recoveryToken;
+
+  /// Token pemulihan sesi pengajuan kurir. Disimpan terpisah dari token akses
+  /// agar pengguna dapat melanjutkan setelah logout/token sesi dicabut.
+  Future<String?> readCourierRecoveryToken() async {
+    if (_memoryOnlyStorage) return _recoveryToken;
+    try {
+      return _recoveryToken ?? await _storage.read(key: _courierRecoveryKey);
+    } catch (_) {
+      return _recoveryToken;
+    }
+  }
+
+  Future<void> saveCourierRecoveryToken(String token) async {
+    _recoveryToken = token;
+    if (_memoryOnlyStorage) return;
+    try {
+      await _storage.write(key: _courierRecoveryKey, value: token);
+    } catch (_) {
+      // Penyimpanan aman tidak tersedia; token tetap dipakai di memori.
+    }
+  }
+
+  Future<void> clearCourierRecoveryToken() async {
+    _recoveryToken = null;
+    if (_memoryOnlyStorage) return;
+    try {
+      await _storage.delete(key: _courierRecoveryKey);
+    } catch (_) {
+      // Tidak ada yang perlu dibersihkan bila storage tidak tersedia.
+    }
   }
 
   Future<Map<String, dynamic>> login({
@@ -113,6 +187,7 @@ class ApiClient {
   Future<Map<String, dynamic>> register({
     required String name,
     required String email,
+    String? phone,
     required String password,
     required String passwordConfirmation,
   }) async {
@@ -122,6 +197,7 @@ class ApiClient {
       body: {
         'name': name.trim(),
         'email': email.trim(),
+        if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
         'password': password,
         'password_confirmation': passwordConfirmation,
       },
@@ -448,6 +524,179 @@ class ApiClient {
       throw const ApiException('Respons detail restoran tidak sesuai.');
     }
     return Map<String, dynamic>.from(restaurant);
+  }
+
+  Future<List<Map<String, dynamic>>> sellerCourierApplications(
+    int restaurantId,
+  ) {
+    return _authorizedList(
+      '/restaurants/$restaurantId/couriers',
+      query: {'per_page': '50'},
+    );
+  }
+
+  Future<Map<String, dynamic>> createSellerCourierApplication({
+    required int restaurantId,
+    required String candidateName,
+    required String phone,
+    String? email,
+    required String address,
+    required String vehicleType,
+    String? vehiclePlate,
+    String? notes,
+  }) async {
+    final payload = await _authorizedJson(
+      'POST',
+      '/restaurants/$restaurantId/couriers',
+      body: {
+        'candidate_name': candidateName.trim(),
+        'phone': phone.trim(),
+        if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
+        'address': address.trim(),
+        'vehicle_type': vehicleType,
+        if (vehiclePlate != null && vehiclePlate.trim().isNotEmpty)
+          'vehicle_plate': vehiclePlate.trim(),
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      },
+    );
+    final data = payload['data'];
+    if (data is! Map) {
+      throw const ApiException('Respons pengajuan kurir tidak sesuai.');
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
+  Future<void> cancelSellerCourierApplication(
+    int restaurantId,
+    int applicationId,
+  ) async {
+    await _authorizedJson(
+      'POST',
+      '/restaurants/$restaurantId/couriers/$applicationId/cancel',
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> courierApplications() =>
+      _authorizedList('/courier/applications');
+
+  Future<Map<String, dynamic>> confirmCourierApplication({
+    required int applicationId,
+    required String candidateName,
+    required String address,
+    required String vehicleType,
+    String? vehiclePlate,
+  }) async {
+    final payload = await _authorizedJson(
+      'PATCH',
+      '/courier/applications/$applicationId/confirm',
+      body: {
+        'candidate_name': candidateName.trim(),
+        'address': address.trim(),
+        'vehicle_type': vehicleType,
+        'vehicle_plate': vehiclePlate?.trim(),
+      },
+    );
+    final data = payload['data'];
+    if (data is! Map || data['application'] is! Map) {
+      throw const ApiException('Respons konfirmasi kurir tidak sesuai.');
+    }
+    return Map<String, dynamic>.from(data['application'] as Map);
+  }
+
+  Future<Map<String, dynamic>> claimCourierApplication({
+    required String token,
+    required String phone,
+    required String candidateName,
+    required String email,
+  }) async {
+    final payload = await _publicJson(
+      'POST',
+      '/courier/applications/claim',
+      body: {
+        'token': token.trim(),
+        'phone': phone.trim(),
+        'candidate_name': candidateName.trim(),
+        'email': email.trim(),
+      },
+    );
+    final data = payload['data'];
+    if (data is! Map || data['token'] is! String || data['user'] is! Map) {
+      throw const ApiException('Respons onboarding kurir tidak sesuai.');
+    }
+    await saveToken(data['token'] as String);
+    final recoveryToken = data['recovery_token'];
+    if (recoveryToken is String && recoveryToken.isEmpty == false) {
+      await saveCourierRecoveryToken(recoveryToken);
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
+  /// Lanjutkan pengajuan yang sudah diklaim setelah sesi lama berakhir.
+  /// Tidak membuat akun baru dan tidak mengubah identitas akun.
+  Future<Map<String, dynamic>> resumeCourierApplication() async {
+    final recoveryToken = await readCourierRecoveryToken();
+    if (recoveryToken == null || recoveryToken.isEmpty) {
+      throw const ApiException(
+        'Sesi pengajuan tidak tersimpan. Masukkan kode undangan kembali.',
+      );
+    }
+    final payload = await _publicJson(
+      'POST',
+      '/courier/applications/resume',
+      body: {'recovery_token': recoveryToken},
+    );
+    final data = payload['data'];
+    if (data is! Map ||
+        data['token'] is! String ||
+        data['user'] is! Map ||
+        data['application'] is! Map) {
+      throw const ApiException('Respons pemulihan pengajuan tidak sesuai.');
+    }
+    await saveToken(data['token'] as String);
+    return Map<String, dynamic>.from(data);
+  }
+
+  Future<Map<String, dynamic>> activateCourierApplication({
+    required int applicationId,
+    required String activationToken,
+    required String password,
+    required String passwordConfirmation,
+  }) async {
+    final token = await readToken();
+    final payload = await _send(
+      'POST',
+      '/courier/applications/$applicationId/activate',
+      token: token,
+      body: {
+        'activation_token': activationToken.trim(),
+        if (password.isNotEmpty) 'password': password,
+        if (passwordConfirmation.isNotEmpty)
+          'password_confirmation': passwordConfirmation,
+      },
+    );
+    final data = payload['data'];
+    if (data is! Map || data['token'] is! String || data['user'] is! Map) {
+      throw const ApiException('Respons aktivasi kurir tidak sesuai.');
+    }
+    await saveToken(data['token'] as String);
+    await clearCourierRecoveryToken();
+    return Map<String, dynamic>.from(data['user'] as Map);
+  }
+
+  Future<Map<String, dynamic>> claimCourierApplicationForExisting({
+    required String token,
+    required String phone,
+  }) async {
+    final payload = await _authorizedJson(
+      'POST',
+      '/courier/applications/claim-existing',
+      body: {'token': token.trim(), 'phone': phone.trim()},
+    );
+    final data = payload['data'];
+    if (data is! Map || data['application'] is! Map) {
+      throw const ApiException('Respons claim akun existing tidak sesuai.');
+    }
+    return Map<String, dynamic>.from(data['application'] as Map);
   }
 
   /// Daftar pesanan pada restoran milik penjual.

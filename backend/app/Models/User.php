@@ -15,7 +15,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'password'])]
+#[Fillable(['name', 'email', 'phone', 'password'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements FilamentUser
 {
@@ -62,6 +62,11 @@ class User extends Authenticatable implements FilamentUser
     public function courierProfile(): HasOne
     {
         return $this->hasOne(CourierProfile::class);
+    }
+
+    public function courierApplications(): HasMany
+    {
+        return $this->hasMany(CourierApplication::class, 'applicant_user_id');
     }
 
     public function deliveryAssignments(): HasMany

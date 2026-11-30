@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\CourierProfile;
+use App\Models\CourierApplication;
 use App\Models\Order;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -213,6 +214,12 @@ class AdminCourierController extends Controller
                 'Pesanan belum siap diambil.'
             );
 
+            abort_unless(
+                $lockedOrder->restaurant()->where('status', 'active')->exists(),
+                409,
+                'Restoran pesanan tidak aktif.'
+            );
+
             $hasActiveAssignment = $lockedOrder->deliveryAssignments()
                 ->whereIn('status', self::BLOCKING_ASSIGNMENT_STATUSES)
                 ->exists();
@@ -247,6 +254,16 @@ class AdminCourierController extends Controller
                 $profile->availability_status === 'available',
                 409,
                 'Kurir tidak sedang tersedia.'
+            );
+
+            abort_unless(
+                CourierApplication::query()
+                    ->where('restaurant_id', $lockedOrder->restaurant_id)
+                    ->where('applicant_user_id', $courier->id)
+                    ->where('status', 'approved')
+                    ->exists(),
+                403,
+                'Kurir belum memiliki hubungan aktif dengan restoran pesanan ini.'
             );
 
             $courierHasActiveAssignment = $courier->deliveryAssignments()

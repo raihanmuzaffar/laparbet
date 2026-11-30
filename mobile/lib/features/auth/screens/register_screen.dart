@@ -121,6 +121,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       final user = await ApiClient.instance.register(
         name: _nameFromEmail(email),
         email: email,
+        phone: _phone.text.trim(),
         password: _password.text,
         passwordConfirmation: _confirm.text,
       );
@@ -285,9 +286,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               prompt: 'Sudah punya akun?',
               action: 'Masuk',
               onTap: () => Navigator.of(context).pushAndRemoveUntil(
-                authRoute(
-                  LoginScreen(onAuthenticated: widget.onAuthenticated),
-                ),
+                authRoute(LoginScreen(onAuthenticated: widget.onAuthenticated)),
                 (route) => route.isFirst,
               ),
             ),

@@ -13,9 +13,7 @@ class CourierProfileController extends Controller
 {
     public function show(Request $request): JsonResponse
     {
-        $profile = $request->user()
-            ->courierProfile()
-            ->first();
+        $profile = $request->user()->courierProfile()->first();
 
         return response()->json([
             'data' => [
@@ -41,6 +39,8 @@ class CourierProfileController extends Controller
                 'message' => 'Profil kurir sudah tersedia.',
             ], 409);
         }
+
+        abort_unless($request->user()->hasRole('courier'), 403, 'Akun belum diaktifkan sebagai kurir.');
 
         $profile = $request->user()->courierProfile()->create([
             ...$validated,
