@@ -69,6 +69,16 @@ class User extends Authenticatable implements FilamentUser
         return $this->hasMany(DeliveryAssignment::class, 'courier_id');
     }
 
+    public function courierEarnings(): HasMany
+    {
+        return $this->hasMany(CourierEarning::class, 'courier_id');
+    }
+
+    public function courierPayments(): HasMany
+    {
+        return $this->hasMany(CourierPayment::class, 'courier_id');
+    }
+
     public function hasRole(string ...$roles): bool
     {
         return $this->roles()

@@ -16,6 +16,7 @@ class CustomerOrderController extends Controller
             ->with([
                 'restaurant:id,name,slug,logo_path',
                 'items',
+                'deliveryProofs:id,delivery_assignment_id,order_id,mime_type,file_size,uploaded_at,confirmed_at',
             ])
             ->latest()
             ->paginate(15);
@@ -33,6 +34,7 @@ class CustomerOrderController extends Controller
             ->with([
                 'restaurant:id,name,slug,logo_path',
                 'items',
+                'deliveryProofs:id,delivery_assignment_id,order_id,mime_type,file_size,uploaded_at,confirmed_at',
             ])
             ->findOrFail($order->id);
 

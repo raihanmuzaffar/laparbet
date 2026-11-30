@@ -12,6 +12,9 @@ use App\Http\Controllers\Api\V1\CheckoutController;
 use App\Http\Controllers\Api\V1\CourierAssignmentController;
 use App\Http\Controllers\Api\V1\CourierProfileController;
 use App\Http\Controllers\Api\V1\CourierTrackingController;
+use App\Http\Controllers\Api\V1\CourierProofController;
+use App\Http\Controllers\Api\V1\CourierEarningsController;
+use App\Http\Controllers\Api\V1\AdminCourierEarningsController;
 use App\Http\Controllers\Api\V1\CustomerOrderController;
 use App\Http\Controllers\Api\V1\CustomerAddressController;
 use App\Http\Controllers\Api\V1\OrderModificationController;
@@ -90,6 +93,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         ->name('courier.assignments.')
         ->controller(CourierAssignmentController::class)
         ->group(function (): void {
+            Route::get('/summary', 'summary')->name('summary');
             Route::get('/', 'index')->name('index');
             Route::patch('/{assignment}/accept', 'accept')->name('accept');
             Route::patch('/{assignment}/reject', 'reject')->name('reject');
@@ -97,9 +101,21 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::patch('/{assignment}/start-delivery', 'startDelivery')->name('start-delivery');
             Route::patch('/{assignment}/complete', 'complete')->name('complete');
             Route::post('/{assignment}/location', [CourierTrackingController::class, 'update'])->middleware('throttle:12,1')->name('location.update');
+            Route::post('/{assignment}/proof', [CourierProofController::class, 'store'])->name('proof.store');
+            Route::get('/{assignment}/proof/file', [CourierProofController::class, 'downloadForCourier'])->name('proof.file');
+        });
+
+    Route::middleware(['auth:sanctum', 'role:courier'])
+        ->prefix('courier/earnings')->name('courier.earnings.')
+        ->controller(CourierEarningsController::class)
+        ->group(function (): void {
+            Route::get('/summary', 'summary')->name('summary');
+            Route::get('/', 'index')->name('index');
+            Route::get('/payments', 'payments')->name('payments');
         });
 
     Route::middleware(['auth:sanctum', 'role:customer'])->get('/orders/{order}/tracking', [CourierTrackingController::class, 'show'])->name('orders.tracking');
+    Route::middleware(['auth:sanctum', 'role:customer'])->get('/delivery-assignments/{assignment}/proof/file', [CourierProofController::class, 'downloadForCustomer'])->name('orders.proof.file');
 
     Route::middleware(['auth:sanctum', 'role:customer'])
         ->prefix('cart')
@@ -270,6 +286,13 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::get('/', 'index')->name('index');
             Route::post('/review', 'review')->name('review');
         });
+
+        Route::middleware('role:admin')->prefix('admin/courier-earnings')->name('admin.courier-earnings.')->controller(AdminCourierEarningsController::class)->group(function (): void {
+            Route::get('/', 'index')->name('index');
+            Route::post('/{courier}/adjustment', 'adjustment')->name('adjustment');
+            Route::post('/{courier}/pay', 'pay')->name('pay');
+        });
+        Route::middleware('role:admin')->get('/admin/delivery-assignments/{assignment}/proof/file', [CourierProofController::class, 'downloadForAdmin'])->name('admin.orders.proof.file');
 
         Route::middleware('role:admin')
             ->prefix('admin')

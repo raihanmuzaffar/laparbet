@@ -300,4 +300,46 @@ class CourierAssignmentTest extends TestCase
         $this->getJson('/api/v1/courier/assignments')
             ->assertUnauthorized();
     }
+
+    public function test_courier_summary_and_history_are_limited_to_the_authenticated_courier(): void
+    {
+        $courier = $this->createCourier(availability: 'busy');
+        $otherCourier = $this->createCourier(availability: 'busy');
+        $completed = $this->createOrder('SUMMARY-001', status: 'delivered');
+        $offered = $this->createOrder('SUMMARY-002');
+        $foreign = $this->createOrder('SUMMARY-003');
+
+        $completed->deliveryAssignments()->create([
+            'courier_id' => $courier->id,
+            'status' => 'delivered',
+            'assigned_at' => now()->subHour(),
+            'delivered_at' => now(),
+        ]);
+        $this->createOfferedAssignment($offered, $courier);
+        $this->createOfferedAssignment($foreign, $otherCourier);
+
+        $this->actingAs($courier, 'sanctum')
+            ->getJson('/api/v1/courier/assignments/summary')
+            ->assertOk()
+            ->assertJsonPath('data.active_count', 1)
+            ->assertJsonPath('data.offered_count', 1)
+            ->assertJsonPath('data.completed_today', 1)
+            ->assertJsonPath('data.courier_profile.availability_status', 'busy');
+
+        $this->actingAs($courier, 'sanctum')
+            ->getJson('/api/v1/courier/assignments?scope=history')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.data')
+            ->assertJsonPath('data.data.0.id', $completed->deliveryAssignments()->first()->id);
+    }
+
+    public function test_courier_assignment_list_rejects_invalid_scope_and_status(): void
+    {
+        $courier = $this->createCourier();
+
+        $this->actingAs($courier, 'sanctum')
+            ->getJson('/api/v1/courier/assignments?scope=unknown&status=unknown')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['scope', 'status']);
+    }
 }

@@ -19,6 +19,7 @@ class CourierProfileController extends Controller
 
         return response()->json([
             'data' => [
+                'user' => $request->user()->only(['id', 'name', 'email']),
                 'courier_profile' => $profile,
             ],
         ]);

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CourierProfile;
 use App\Models\DeliveryAssignment;
 use App\Services\ChatRoomService;
+use App\Services\CourierEarningsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,22 +20,68 @@ class CourierAssignmentController extends Controller
         'on_the_way',
     ];
 
+    private const HISTORY_STATUSES = [
+        'delivered',
+        'rejected',
+        'cancelled',
+    ];
+
     public function index(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'scope' => ['sometimes', 'in:active,history,all'],
+            'status' => ['sometimes', 'in:offered,accepted,picked_up,on_the_way,delivered,rejected,cancelled'],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:50'],
+        ]);
+        $scope = $validated['scope'] ?? 'active';
+        $statuses = match ($scope) {
+            'history' => self::HISTORY_STATUSES,
+            'all' => array_values(array_unique([...self::ACTIVE_STATUSES, ...self::HISTORY_STATUSES])),
+            default => self::ACTIVE_STATUSES,
+        };
+        if (isset($validated['status'])) {
+            $statuses = [$validated['status']];
+        }
         $assignments = $request->user()
             ->deliveryAssignments()
             ->with([
                 'order.restaurant:id,name,slug,address,latitude,longitude',
+                'order.user:id,name,email',
                 'order.items',
                 'assignedByUser:id,name,email',
+                'proof',
             ])
-            ->whereIn('status', self::ACTIVE_STATUSES)
+            ->whereIn('status', $statuses)
             ->latest()
-            ->paginate(15);
+            ->paginate($validated['per_page'] ?? 15);
 
         return response()->json([
             'message' => 'Daftar tugas pengantaran.',
             'data' => $assignments,
+        ]);
+    }
+
+    public function summary(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $today = now()->startOfDay();
+        $assignments = $user->deliveryAssignments();
+
+        return response()->json([
+            'message' => 'Ringkasan kurir.',
+            'data' => [
+                'user' => $user->only(['id', 'name', 'email']),
+                'courier_profile' => $user->courierProfile()->first(),
+                'active_count' => (clone $assignments)->whereIn('status', self::ACTIVE_STATUSES)->count(),
+                'offered_count' => (clone $assignments)->where('status', 'offered')->count(),
+                'completed_today' => (clone $assignments)->where('status', 'delivered')->where('delivered_at', '>=', $today)->count(),
+                'recent_activity' => (clone $assignments)
+                    ->with(['order.restaurant:id,name', 'order.user:id,name'])
+                    ->whereIn('status', [...self::ACTIVE_STATUSES, ...self::HISTORY_STATUSES])
+                    ->latest('updated_at')
+                    ->limit(5)
+                    ->get(),
+            ],
         ]);
     }
 
@@ -204,9 +251,9 @@ class CourierAssignmentController extends Controller
         ]);
     }
 
-    public function complete(Request $request, DeliveryAssignment $assignment): JsonResponse
+    public function complete(Request $request, DeliveryAssignment $assignment, CourierEarningsService $earnings): JsonResponse
     {
-        $updated = DB::transaction(function () use ($request, $assignment): DeliveryAssignment {
+        $updated = DB::transaction(function () use ($request, $assignment, $earnings): DeliveryAssignment {
             $locked = DeliveryAssignment::query()
                 ->whereKey($assignment->id)
                 ->lockForUpdate()
@@ -227,6 +274,9 @@ class CourierAssignmentController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            $proof = $locked->proof()->lockForUpdate()->first();
+            abort_unless($proof, 422, 'Bukti pengantaran wajib diunggah sebelum pesanan diselesaikan.');
+
             $completedAt = now();
 
             $locked->update([
@@ -238,6 +288,8 @@ class CourierAssignmentController extends Controller
                 'status' => 'delivered',
                 'completed_at' => $completedAt,
             ]);
+            $proof->update(['confirmed_at' => $completedAt]);
+            $earnings->createForDelivered($locked);
 
             $hasOtherActiveAssignment = $request->user()
                 ->deliveryAssignments()
@@ -253,6 +305,8 @@ class CourierAssignmentController extends Controller
             return $locked->fresh()->load([
                 'order.restaurant:id,name,slug,address,latitude,longitude',
                 'order.items',
+                'proof',
+                'earning',
             ]);
         }, 3);
 

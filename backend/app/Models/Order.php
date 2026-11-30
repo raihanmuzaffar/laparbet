@@ -81,6 +81,11 @@ class Order extends Model
         return $this->hasMany(DeliveryAssignment::class);
     }
 
+    public function deliveryProofs(): HasMany
+    {
+        return $this->hasMany(DeliveryProof::class);
+    }
+
     protected function casts(): array
     {
         return [

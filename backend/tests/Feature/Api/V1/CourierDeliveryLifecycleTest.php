@@ -8,6 +8,8 @@ use App\Models\Order;
 use App\Models\Restaurant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class CourierDeliveryLifecycleTest extends TestCase
@@ -59,6 +61,16 @@ class CourierDeliveryLifecycleTest extends TestCase
                 'on_the_way',
             ], true) ? now() : null,
         ]);
+    }
+
+    private function addProof(User $courier, DeliveryAssignment $assignment): void
+    {
+        Storage::fake('local');
+        $this->actingAs($courier, 'sanctum')
+            ->post("/api/v1/courier/assignments/{$assignment->id}/proof", [
+                'proof' => UploadedFile::fake()->image('delivery-proof.jpg'),
+            ])
+            ->assertSuccessful();
     }
 
     public function test_courier_can_pickup_accepted_order(): void
@@ -151,6 +163,7 @@ class CourierDeliveryLifecycleTest extends TestCase
         $courier = $this->createCourier();
         $order = $this->createOrder('LIFECYCLE-005', 'on_the_way');
         $assignment = $this->createAssignment($order, $courier, 'on_the_way');
+        $this->addProof($courier, $assignment);
 
         $this->actingAs($courier, 'sanctum')
             ->patchJson("/api/v1/courier/assignments/{$assignment->id}/complete")
@@ -225,6 +238,7 @@ class CourierDeliveryLifecycleTest extends TestCase
 
         $otherOrder = $this->createOrder('LIFECYCLE-009', 'picked_up');
         $this->createAssignment($otherOrder, $courier, 'picked_up');
+        $this->addProof($courier, $assignment);
 
         $this->actingAs($courier, 'sanctum')
             ->patchJson("/api/v1/courier/assignments/{$assignment->id}/complete")

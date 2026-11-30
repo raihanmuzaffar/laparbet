@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'order_id',
@@ -44,6 +45,16 @@ class DeliveryAssignment extends Model
     public function assignedByUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_by');
+    }
+
+    public function proof(): HasOne
+    {
+        return $this->hasOne(DeliveryProof::class, 'delivery_assignment_id');
+    }
+
+    public function earning(): HasOne
+    {
+        return $this->hasOne(CourierEarning::class, 'delivery_assignment_id');
     }
 
     protected function casts(): array
