@@ -6,6 +6,15 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'models/address.dart';
 import '../../services/api_client.dart';
 
+class AddressStorageException implements Exception {
+  const AddressStorageException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 class AddressStore extends ChangeNotifier {
   AddressStore._();
 
@@ -46,8 +55,16 @@ class AddressStore extends ChangeNotifier {
             )
             .toList();
       }
+    } on ApiException catch (error) {
+      throw AddressStorageException(error.message);
+    } on FormatException {
+      throw const AddressStorageException(
+        'Data alamat tersimpan rusak dan tidak dapat dibaca.',
+      );
     } catch (_) {
-      _items = const [];
+      throw const AddressStorageException(
+        'Alamat tidak dapat dimuat. Periksa koneksi lalu coba lagi.',
+      );
     }
     _loaded = true;
     notifyListeners();
@@ -56,9 +73,12 @@ class AddressStore extends ChangeNotifier {
   Future<DeliveryAddress> upsert(DeliveryAddress address) async {
     await ensureLoaded();
     if (await ApiClient.instance.readToken() != null) {
+      // New forms have a local temporary id. Only an item already loaded from
+      // the server may be sent as PATCH; otherwise this must be POST.
+      final existing = _items.where((item) => item.id == address.id);
       final server = await ApiClient.instance.saveAddress(
         address.toJson(),
-        id: int.tryParse(address.id),
+        id: existing.isEmpty ? null : int.tryParse(existing.first.id),
       );
       final saved = DeliveryAddress.fromJson(server);
       final next = [..._items.where((item) => item.id != saved.id)];
@@ -69,7 +89,6 @@ class AddressStore extends ChangeNotifier {
       }
       next.add(saved);
       _items = next;
-      await _persist();
       notifyListeners();
       return saved;
     }
@@ -93,7 +112,7 @@ class AddressStore extends ChangeNotifier {
     }
 
     _items = next;
-    await _persist();
+    if (await ApiClient.instance.readToken() == null) await _persist();
     notifyListeners();
     return address;
   }
@@ -109,8 +128,14 @@ class AddressStore extends ChangeNotifier {
       next[0] = next[0].copyWith(isPrimary: true);
     }
     _items = next;
-    await _persist();
+    if (await ApiClient.instance.readToken() == null) await _persist();
     notifyListeners();
+  }
+
+  @visibleForTesting
+  void resetForTest() {
+    _items = const [];
+    _loaded = false;
   }
 
   Future<void> clear() async {
@@ -135,7 +160,7 @@ class AddressStore extends ChangeNotifier {
     _items = _items
         .map((item) => item.copyWith(isPrimary: item.id == id))
         .toList();
-    await _persist();
+    if (await ApiClient.instance.readToken() == null) await _persist();
     notifyListeners();
   }
 

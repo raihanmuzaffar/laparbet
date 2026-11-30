@@ -7,6 +7,7 @@ import '../../../core/widgets/customer_ui.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../address/address_store.dart';
 import '../../address/models/address.dart';
+import '../../../services/api_client.dart';
 import 'address_form_screen.dart';
 
 class AddressListScreen extends StatefulWidget {
@@ -30,7 +31,11 @@ class _AddressListScreenState extends State<AddressListScreen> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    await AddressStore.instance.ensureLoaded();
+    try {
+      await AddressStore.instance.ensureLoaded();
+    } catch (error) {
+      if (mounted) showAppNotice(context, _messageFor(error));
+    }
     if (!mounted) return;
     setState(() {
       _items = AddressStore.instance.items;
@@ -42,9 +47,13 @@ class _AddressListScreenState extends State<AddressListScreen> {
     final result = await Navigator.of(context)
         .push<DeliveryAddress>(customerRoute(const AddressFormScreen()));
     if (result == null) return;
-    await AddressStore.instance.upsert(result);
-    await _load();
-    if (mounted) showAppNotice(context, 'Alamat disimpan.');
+    try {
+      await AddressStore.instance.upsert(result);
+      await _load();
+      if (mounted) showAppNotice(context, 'Alamat disimpan.');
+    } catch (error) {
+      if (mounted) showAppNotice(context, _messageFor(error));
+    }
   }
 
   Future<void> _edit(DeliveryAddress address) async {
@@ -52,8 +61,13 @@ class _AddressListScreenState extends State<AddressListScreen> {
       context,
     ).push<DeliveryAddress>(customerRoute(AddressFormScreen(initial: address)));
     if (result == null) return;
-    await AddressStore.instance.upsert(result);
-    await _load();
+    try {
+      await AddressStore.instance.upsert(result);
+      await _load();
+      if (mounted) showAppNotice(context, 'Alamat diperbarui.');
+    } catch (error) {
+      if (mounted) showAppNotice(context, _messageFor(error));
+    }
   }
 
   Future<void> _delete(DeliveryAddress address) async {
@@ -84,13 +98,30 @@ class _AddressListScreenState extends State<AddressListScreen> {
       ),
     );
     if (confirmed != true) return;
-    await AddressStore.instance.remove(address.id);
-    await _load();
+    try {
+      await AddressStore.instance.remove(address.id);
+      await _load();
+      if (mounted) showAppNotice(context, 'Alamat dihapus.');
+    } catch (error) {
+      if (mounted) showAppNotice(context, _messageFor(error));
+    }
   }
 
   Future<void> _setPrimary(DeliveryAddress address) async {
-    await AddressStore.instance.setPrimary(address.id);
-    await _load();
+    try {
+      await AddressStore.instance.setPrimary(address.id);
+      await _load();
+      if (mounted) showAppNotice(context, 'Alamat utama diperbarui.');
+    } catch (error) {
+      if (mounted) showAppNotice(context, _messageFor(error));
+    }
+  }
+
+  String _messageFor(Object error) {
+    if (error is ApiException || error is AddressStorageException) {
+      return error.toString();
+    }
+    return 'Alamat gagal disimpan. Coba lagi.';
   }
 
   void _select(DeliveryAddress address) {
@@ -174,7 +205,7 @@ class _AddressListScreenState extends State<AddressListScreen> {
               ),
             const SizedBox(height: 12),
             const Text(
-              'Alamat disimpan di perangkat ini karena API belum menyediakan endpoint alamat.',
+              'Alamat tersimpan di akun dan akan tersedia kembali saat aplikasi dibuka.',
               textAlign: TextAlign.center,
               style: TextStyle(color: muted, fontSize: 10.5, height: 1.4),
             ),
