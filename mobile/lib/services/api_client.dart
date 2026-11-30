@@ -791,11 +791,28 @@ class ApiClient {
   }
 
   /// Daftar penugasan kurir.
-  Future<List<Map<String, dynamic>>> courierAssignments({int perPage = 15}) {
-    return _authorizedList(
-      '/courier/assignments',
-      query: {'per_page': '$perPage'},
+  Future<List<Map<String, dynamic>>> courierAssignments({
+    int perPage = 15,
+    String scope = 'active',
+    String? status,
+  }) {
+    final query = <String, String>{'per_page': '$perPage', 'scope': scope};
+    if (status != null) {
+      query['status'] = status;
+    }
+    return _authorizedList('/courier/assignments', query: query);
+  }
+
+  Future<Map<String, dynamic>> courierSummary() async {
+    final payload = await _authorizedJson(
+      'GET',
+      '/courier/assignments/summary',
     );
+    final data = payload['data'];
+    if (data is! Map) {
+      throw const ApiException('Respons ringkasan kurir tidak sesuai.');
+    }
+    return Map<String, dynamic>.from(data);
   }
 
   /// Jalankan aksi pada penugasan kurir.
@@ -824,6 +841,61 @@ class ApiClient {
       throw const ApiException('Respons penugasan kurir tidak sesuai.');
     }
     return Map<String, dynamic>.from(assignment);
+  }
+
+  Future<Map<String, dynamic>> uploadCourierProof({
+    required int assignmentId,
+    required String filePath,
+  }) async {
+    final payload = await _authorizedMultipart(
+      '/courier/assignments/$assignmentId/proof',
+      details: const {},
+      files: {'proof': filePath},
+    );
+    final data = payload['data'];
+    final proof = data is Map ? data['proof'] : null;
+    if (proof is! Map) {
+      throw const ApiException('Respons bukti pengantaran tidak sesuai.');
+    }
+    return Map<String, dynamic>.from(proof);
+  }
+
+  Future<Map<String, dynamic>> courierEarningsSummary() async {
+    final payload = await _authorizedJson('GET', '/courier/earnings/summary');
+    final data = payload['data'];
+    if (data is! Map) {
+      throw const ApiException('Respons pendapatan kurir tidak sesuai.');
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
+  Future<List<Map<String, dynamic>>> courierEarnings({int perPage = 15}) =>
+      _authorizedList('/courier/earnings', query: {'per_page': '$perPage'});
+
+  Future<List<Map<String, dynamic>>> courierPayments({int perPage = 15}) =>
+      _authorizedList(
+        '/courier/earnings/payments',
+        query: {'per_page': '$perPage'},
+      );
+
+  Future<List<int>> orderProofBytes(int assignmentId) async {
+    final token = await readToken();
+    if (token == null || token.isEmpty) {
+      throw const ApiException('Sesi tidak ditemukan. Silakan login.');
+    }
+    final response = await _client
+        .get(
+          Uri.parse('$baseUrl/delivery-assignments/$assignmentId/proof/file'),
+          headers: {'Accept': 'image/*', 'Authorization': 'Bearer $token'},
+        )
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        'Bukti pengantaran belum dapat dimuat.',
+        statusCode: response.statusCode,
+      );
+    }
+    return response.bodyBytes;
   }
 
   /// Daftar notifikasi akun beserta jumlah yang belum dibaca.

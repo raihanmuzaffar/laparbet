@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'dart:typed_data';
+
 import '../../../core/constants/app_colors.dart';
 import '../../../core/utils/app_route.dart';
 import '../../../core/utils/format.dart';
@@ -33,6 +35,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   bool _loading = true;
   bool _reordering = false;
   String? _error;
+  Uint8List? _proofBytes;
+  bool _proofLoading = false;
+  String? _proofError;
   List<Map<String, dynamic>> _modifications = const [];
   final Set<int> _responding = {};
   final Set<int> _payingModification = {};
@@ -75,6 +80,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         _modifications = modificationRows;
         _loading = false;
       });
+      if (order.proofAssignmentId != null) {
+        await _loadProof(order.proofAssignmentId!);
+      }
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -87,6 +95,31 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         _error = 'Tidak dapat memuat detail pesanan.';
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _loadProof(int assignmentId) async {
+    if (mounted) {
+      setState(() {
+        _proofLoading = true;
+        _proofError = null;
+      });
+    }
+    try {
+      final bytes = await ApiClient.instance.orderProofBytes(assignmentId);
+      if (mounted) {
+        setState(() {
+          _proofBytes = Uint8List.fromList(bytes);
+          _proofLoading = false;
+        });
+      }
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() {
+          _proofError = error.message;
+          _proofLoading = false;
+        });
+      }
     }
   }
 
@@ -174,6 +207,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   _totalsCard(_order!),
                   const SizedBox(height: 14),
                   _deliveryCard(_order!),
+                  if (_order!.status == 'delivered') ...[
+                    const SizedBox(height: 14),
+                    _proofCard(_order!),
+                  ],
                   const SizedBox(height: 14),
                   _paymentCard(_order!),
                   if (_modifications.isNotEmpty) ...[
@@ -670,6 +707,56 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           ],
         ],
       ),
+    );
+  }
+
+  Widget _proofCard(OrderRecord order) {
+    return _card(
+      title: 'Bukti pengantaran',
+      child: _proofLoading
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(18),
+                child: CircularProgressIndicator(color: burgundy),
+              ),
+            )
+          : _proofBytes != null
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.memory(
+                    _proofBytes!,
+                    width: double.infinity,
+                    height: 220,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+                if (order.proofUploadedAt != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Diunggah ${formatDateTime(order.proofUploadedAt!)}',
+                    style: const TextStyle(color: muted, fontSize: 11),
+                  ),
+                ],
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _proofError ?? 'Bukti pengantaran belum tersedia.',
+                  style: const TextStyle(color: muted, fontSize: 12),
+                ),
+                if (_proofError != null && order.proofAssignmentId != null)
+                  TextButton.icon(
+                    onPressed: () => _loadProof(order.proofAssignmentId!),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Coba lagi'),
+                  ),
+              ],
+            ),
     );
   }
 

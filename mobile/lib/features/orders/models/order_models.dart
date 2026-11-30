@@ -56,6 +56,8 @@ class OrderRecord {
     this.address,
     this.notes,
     this.createdAt,
+    this.proofAssignmentId,
+    this.proofUploadedAt,
   });
 
   final int id;
@@ -75,6 +77,8 @@ class OrderRecord {
   final int discount;
   final int total;
   final DateTime? createdAt;
+  final int? proofAssignmentId;
+  final DateTime? proofUploadedAt;
   final List<OrderItemLine> items;
 
   bool get isActive => const {
@@ -99,9 +103,8 @@ class OrderRecord {
     'pending' => 'Menunggu konfirmasi',
     'confirmed' => 'Dikonfirmasi warung',
     'preparing' => 'Sedang disiapkan',
-    'ready_for_pickup' => deliveryMethod == 'restaurant_delivery'
-        ? 'Siap diantar'
-        : 'Siap diambil',
+    'ready_for_pickup' =>
+      deliveryMethod == 'restaurant_delivery' ? 'Siap diantar' : 'Siap diambil',
     'picked_up' => 'Sudah diambil',
     'on_the_way' => 'Sedang diantar',
     'delivered' => 'Selesai',
@@ -115,10 +118,16 @@ class OrderRecord {
     final rows = json['items'];
     final items = rows is List
         ? rows
-            .whereType<Map>()
-            .map((row) => OrderItemLine.fromJson(Map<String, dynamic>.from(row)))
-            .toList()
+              .whereType<Map>()
+              .map(
+                (row) => OrderItemLine.fromJson(Map<String, dynamic>.from(row)),
+              )
+              .toList()
         : <OrderItemLine>[];
+    final proofs = json['delivery_proofs'];
+    final proof = proofs is List && proofs.whereType<Map>().isNotEmpty
+        ? Map<String, dynamic>.from(proofs.whereType<Map>().first)
+        : null;
 
     return OrderRecord(
       id: toInt(json['id']),
@@ -142,6 +151,12 @@ class OrderRecord {
       discount: toInt(json['discount']),
       total: toInt(json['total']),
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
+      proofAssignmentId: proof == null
+          ? null
+          : toInt(proof['delivery_assignment_id']),
+      proofUploadedAt: proof == null
+          ? null
+          : DateTime.tryParse(proof['uploaded_at']?.toString() ?? ''),
       items: items,
     );
   }
